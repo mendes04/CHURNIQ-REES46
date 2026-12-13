@@ -1,43 +1,21 @@
-"""Human-readable thesis alignment for the CHURNIQ Streamlit dashboard.
-
-This module changes DISPLAY WORDING ONLY. It deliberately does not reinterpret
-target_event, invert class labels, retrain, or modify stored model artifacts.
-
-The thesis Chapter 3 Table 3.2 describes 1 as no customer interaction in the
-subsequent month. Existing model code/report documents 1 as no purchase in the
-following four weeks. These are not interchangeable outcomes. Resolving the
-discrepancy requires verifying the original REES46 label construction.
-"""
+"""Describe the supplied REES46 labels without redefining the outcome."""
 
 PROJECT_TITLE = "Explainable Customer Churn Prediction in E-Commerce Using XGBoost and SHAP"
 
 THESIS_CHURN_DEFINITION = (
-    "Thesis (Chapter 3, Table 3.2): label 1 = no customer interaction "
-    "in the subsequent month; label 0 = customer returned."
+    "Chapter 4, Section 4.2 uses the supplied target_event labels. "
+    "Class 1 represents churn and class 0 represents non-churn."
 )
-
-MODEL_CHURN_DEFINITION = (
-    "Current model implementation: label 1 = no purchase during the following "
-    "four weeks; label 0 = a purchase occurred."
-)
+MODEL_CHURN_DEFINITION = "Legacy training metadata describes no purchase in four weeks."
 
 CHURN_PROXY_NOTE = (
-    "CHURNIQ presents the saved model's output as a churn risk score. "
-    "The existing training code describes the outcome as no purchase in four weeks, "
-    "while the thesis describes no interaction during the following month. "
-    "The exact REES46 target definition requires verification. "
-    "The score is neither proof of permanent customer loss nor a calibrated "
-    "real-world probability."
+    "Higher scores mean a closer match to past records labelled as churn. "
+    "A score of 80 out of 100 does not mean an 80% chance of leaving."
 )
-
 TARGET_RECONCILIATION_NOTE = (
-    "Target-definition review required: the thesis defines churn as no "
-    "interaction in the subsequent month, but the current Python training "
-    "code documents no purchase in the following four weeks. These are "
-    "different outcomes. Verify the source REES46 target_event label before "
-    "claiming the code and thesis use identical churn definitions. Do not "
-    "change the class wording, reconstruct labels, or report new metrics "
-    "without source verification and an appropriately rerun experiment."
+    "The study uses target_event as supplied (1 = churn, 0 = non-churn). "
+    "The training code describes a four-week purchase window. Verify the original "
+    "label construction before interpreting the score as a specific period of inactivity."
 )
 
 

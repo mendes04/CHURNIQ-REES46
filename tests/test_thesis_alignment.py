@@ -11,10 +11,10 @@ from churniq.thesis_alignment import (
 
 def test_thesis_title_and_model_target_are_explicit():
     assert "Customer Churn Prediction" in PROJECT_TITLE
-    assert "no customer interaction" in THESIS_CHURN_DEFINITION
+    assert "target_event" in THESIS_CHURN_DEFINITION
     assert "no purchase" in MODEL_CHURN_DEFINITION
-    assert "no purchase" in CHURN_PROXY_NOTE
-    assert "no interaction" in CHURN_PROXY_NOTE
+    assert "80%" in CHURN_PROXY_NOTE
+    assert "no interaction" not in CHURN_PROXY_NOTE
     assert "Verify" in TARGET_RECONCILIATION_NOTE
 
 

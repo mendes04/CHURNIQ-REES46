@@ -130,6 +130,8 @@ def run_customer_predictions(data, source_label, identifier=None):
         st.session_state.customers = data.reset_index(drop=True)
         st.session_state.predictions = result
         st.session_state.prediction_source = source_label
+        st.session_state.applied_threshold = float(st.session_state.get("decision_threshold", 0.5))
+        st.session_state.focused_customer_idx = int(result["predicted_no_purchase_risk"].argmax())
         return True
     except Exception as error:
         st.error(f"Unable to analyse this file: {error}")
@@ -227,7 +229,7 @@ if page == "Business Home":
             f"{st.session_state.get('prediction_source', 'Current analysis')} · "
             f"{total:,} records · {result['customer_id'].nunique():,} customer IDs"
         )
-        section_block("Churn snapshot")
+        section_block("Churn snapshot", f"Flag applied at {st.session_state.get('applied_threshold', 0.5)*100:g} out of 100. Priority groups use separate rules.")
         card_grid([
             {"icon": "📉", "label": "Predicted churn", "value": f"{summary['flagged_pct']:.1f}%",
              "description": f"{summary['flagged']:,} of {total:,} records flagged.", "tone": "rose"},
@@ -239,7 +241,7 @@ if page == "Business Home":
              "description": f"Average score {summary['average_score']:.1f}/100.", "tone": "teal"},
         ], columns=4, metric=True)
         st.caption(
-            "Predicted churn % = records flagged by the model at the chosen threshold, "
+            "Predicted churn % = records flagged by the model at the applied threshold, "
             "not the actual churn rate. Scores are not calibrated probabilities. "
             "The 70/40 priority bands are separate from the prediction threshold."
         )
@@ -629,7 +631,7 @@ elif page == "Check Customers":
             section_block(
                 "Your customer results",
                 "The highest model scores appear first. "
-                "These are churn risk estimates from the existing four-week no-purchase model.",
+                "Each row represents one customer period. A customer may appear more than once.",
             )
             show_customer_table(result, limit=20)
             st.button(
@@ -786,8 +788,8 @@ elif page == "Why Customers Are Flagged":
                 key="explanation_to_planner",
                 type="primary",
             )
-            with st.expander("Which signals matter across all uploaded records?"):
-                global_detail = explain(bundle, raw, max_rows=min(150, len(raw)))
+            with st.expander("Which signals matter across the sample?"):
+                global_detail = explain(bundle, raw, max_rows=min(200, len(raw)))
                 important = top_global(global_detail).copy()
                 important["Shopping signal"] = important["feature"].map(readable_feature)
                 st.plotly_chart(
@@ -803,7 +805,7 @@ elif page == "Why Customers Are Flagged":
                     use_container_width=True,
                 )
                 st.caption(
-                    "This chart summarises the sample of uploaded records only. "
+                    "This chart summarises up to 200 records from the current analysis. "
                     "It measures influence, not whether a signal increases or decreases risk."
                 )
             with st.expander("Technical explanation (for researchers)"):
@@ -875,7 +877,7 @@ elif page == "Research Lab":
         "View model comparisons, SHAP and the training setup.",
     )
     st.info("Thesis focus: " + PROJECT_TITLE)
-    st.warning(TARGET_RECONCILIATION_NOTE)
+    st.info(TARGET_RECONCILIATION_NOTE)
     st.caption("Technical evidence for your thesis. Choose a tab below.")
     evaluation_tab, calibration_tab, temporal_tab, details_tab = st.tabs(
         ["Model comparison", "Calibration study", "Future-period test", "Technical details"]
@@ -885,10 +887,14 @@ elif page == "Research Lab":
             st.info("No saved model is currently loaded.")
         else:
             report = bundle["report"]
-            st.info(
-                "These scores belong to the model artifact currently loaded in the dashboard. "
-                "They do not automatically describe the separately trained full candidate."
-            )
+            st.caption(f"Saved test results · {MODEL_PATH.name} · independent of your upload")
+            metrics = report["scores"].get(report.get("model_used"), {})
+            if {"accuracy", "f1", "roc_auc"} <= metrics.keys():
+                a, b, c = st.columns(3)
+                a.metric("Accuracy", f"{metrics['accuracy']:.2%}")
+                b.metric("F1 score", f"{metrics['f1']:.4f}")
+                c.metric("ROC-AUC", f"{metrics['roc_auc']:.4f}")
+                st.caption("Accuracy counts correct decisions. F1 balances missed churn cases and false alarms. ROC-AUC measures how well the model ranks the two groups.")
             scores = pd.DataFrame(report["scores"]).T
             if "confusion_matrix" in scores:
                 scores = scores.drop(columns=["confusion_matrix"])
@@ -1011,8 +1017,10 @@ elif page == "Research Lab":
             st.write("**Model experiment:**", model_artifact_label(str(MODEL_PATH)))
             st.write("**Thesis churn definition:**", THESIS_CHURN_DEFINITION)
             st.write("**Current code target definition:**", report.get("project_target_definition", MODEL_CHURN_DEFINITION))
-            st.write("**Outcome used by saved model:**", report.get("project_target_definition", MODEL_CHURN_DEFINITION))
-            st.write("**Training records:**", f"{report.get('source_rows', 0):,}")
+            st.write("**Saved target column:**", report.get("target_column", "Unavailable"))
+            st.write("**Source records:**", report.get("source_rows", "Unavailable"))
+            st.write("**Training records:**", report.get("train_rows", "Unavailable"))
+            st.write("**Test records:**", report.get("test_rows", "Unavailable"))
             st.write("**Data split:**", report.get("split", "Not reported"))
             st.json({
                 "selected_model_parameters": report.get("best_params", {}),
@@ -1060,6 +1068,8 @@ elif page == "Settings":
         st.session_state.pop("predictions", None)
         st.session_state.pop("customers", None)
         st.session_state.pop("prediction_source", None)
+        st.session_state.pop("applied_threshold", None)
+        st.session_state.pop("focused_customer_idx", None)
         st.success("Customer results cleared from this session.")
     helpful_note(
         "About your privacy:",
