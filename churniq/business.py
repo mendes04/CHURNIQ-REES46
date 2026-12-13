@@ -110,11 +110,17 @@ def display_predictions(result: pd.DataFrame) -> pd.DataFrame:
     return output
 
 
+WIN_BACK = (
+    "Check whether they have already returned. If still inactive and opted in, "
+    "send one welcome-back message based on past interests. Track repeat purchases and opt-outs."
+)
+
+
 def suggested_review_action(band: str) -> str:
     """One short, advisory action per review-priority band."""
     return {
-        "High": "Check recent orders and support issues; consider a helpful follow-up.",
-        "Moderate": "Watch activity and share relevant updates where consent allows.",
+        "High": "Check delivery issues and open support tickets first. Resolve problems before offering a reminder with consent.",
+        "Moderate": "Check recent visits. If interest has slowed, send one relevant product update with consent. Track purchases after updates.",
         "Low": "Continue good service and monitor for changes.",
     }.get(str(band), "Review the customer's history first.")
 
@@ -123,6 +129,11 @@ def recommended_actions_for_customers(result: pd.DataFrame) -> pd.DataFrame:
     """Add practical review ideas without changing predictions or scores."""
     view = display_predictions(result)
     view["Suggested next step"] = result["risk_band"].map(suggested_review_action).values
+    if "period" in result:
+        view["Period"] = result["period"]
+    if "observed_churn" in result:
+        view["Historical outcome"] = result["observed_churn"].map({1: "Churn", 0: "No churn"})
+        view.loc[result["observed_churn"].eq(1), "Suggested next step"] = WIN_BACK
     return view
 
 

@@ -13,7 +13,7 @@ import plotly.express as px
 import streamlit as st
 
 from churniq.business import (
-    display_predictions,
+    WIN_BACK, display_predictions,
     display_priority,
     churn_overview,
     recommended_actions_for_customers,
@@ -24,11 +24,11 @@ from churniq.business import (
     suggested_review_checks,
 )
 from churniq.data import load_csv
-from churniq.explain import explain, top_global, top_local
+from churniq.explain import explain, global_importance, top_local
 from churniq.model import load, predict
 from churniq.store_orders import suggest_order_columns, summarize_orders
 from churniq.order_readiness import canonical_orders, assess_prediction_readiness
-from churniq.ui import CSS, hero, section, cards, guide, distribution, review_table
+from churniq.ui import CSS, hero, section, cards, guide, distribution, review_table, signal_bars
 from churniq.thesis_alignment import (
     PROJECT_TITLE, CHURN_PROXY_NOTE, TARGET_RECONCILIATION_NOTE,
     THESIS_CHURN_DEFINITION, MODEL_CHURN_DEFINITION, model_artifact_label,
@@ -122,7 +122,7 @@ def go_to(page_name, customer_index=None):
         st.session_state["focused_customer_idx"] = int(customer_index)
 
 
-def run_customer_predictions(data, source_label, identifier=None):
+def run_customer_predictions(data, source_label, identifier=None, historical=False):
     missing = [field for field in bundle["features"] if field not in data.columns]
     if missing:
         st.error(
@@ -139,7 +139,11 @@ def run_customer_predictions(data, source_label, identifier=None):
             threshold=float(st.session_state.get("decision_threshold", 0.5)),
             id_column=identifier,
         )
-        st.session_state.customers = data.reset_index(drop=True)
+        if historical:
+            result["period"] = data["time_step"].to_numpy()
+            result["observed_churn"] = data["target_event"].to_numpy()
+        st.session_state.pop("global_shap", None)
+        st.session_state.customers = data if isinstance(data.index, pd.RangeIndex) and data.index.start == 0 else data.reset_index(drop=True)
         st.session_state.predictions = result
         st.session_state.prediction_source = source_label
         st.session_state.applied_threshold = float(st.session_state.get("decision_threshold", 0.5))
@@ -160,12 +164,46 @@ def analyse_example(open_results=True):
         st.error(f"Could not read the example: {error}")
 
 
+HISTORY = ROOT / "data" / "raw" / "rees46.csv"
+
+
+@st.cache_data(max_entries=1, show_spinner=False)
+def historical_rows(path, modified, latest):
+    # REES46 step zero is the newest period. Never infer ordering from file position.
+    chunks = pd.read_csv(path, chunksize=8192)
+    data = pd.concat((chunk.loc[chunk.time_step.eq(0)] if latest else chunk
+                      for chunk in chunks), ignore_index=True)
+    if data.empty or data.duplicated(["user_id", "time_step"]).any():
+        raise ValueError("Expected a unique record per customer and period.")
+    return data
+
+
+def load_history(latest=True):
+    try:
+        with st.spinner("Scoring historical customer activity…"):
+            data = historical_rows(HISTORY, HISTORY.stat().st_mtime_ns, latest)
+            source = "REES46 · latest historical period" if latest else "REES46 · all historical periods"
+            return run_customer_predictions(data, source, "user_id", historical=True)
+    except Exception as error:
+        st.error(f"Historical data unavailable: {error}")
+        return False
+
+
+def record_label(result, idx):
+    row = result.iloc[idx]
+    period = f" · period {row['period']}" if "period" in result else f" · row {idx+1}"
+    return f"{row['customer_id']}{period} · {row['predicted_no_purchase_risk_pct']:.1f}/100"
+
+
 bundle = model_bundle()
-# Load the historical demonstration once. Clearing a session must leave it empty.
+history_available = bundle is not None and MODEL_PATH == FULL_MODEL_PATH and HISTORY.exists()
 if "workspace_started" not in st.session_state:
     st.session_state.workspace_started = True
-    if bundle is not None and SAMPLE_PATH.exists() and session_predictions()[0] is None:
-        analyse_example(open_results=False)
+    if session_predictions()[0] is None:
+        if history_available:
+            load_history()
+        elif bundle is not None and SAMPLE_PATH.exists():
+            analyse_example(open_results=False)
 
 st.sidebar.markdown(
     '<div class="cq-brand"><div class="cq-brand-title">CHURN<span>IQ</span></div>'
@@ -189,22 +227,27 @@ page = st.sidebar.radio(
     label_visibility="collapsed",
     format_func=lambda name: {
         "Business Home": ":material/dashboard:  Overview",
-        "Check Customers": ":material/upload_file:  Predict",
+        "Check Customers": ":material/upload_file:  Data & predictions",
         "Customer List": ":material/group:  Customers",
-        "Why Customers Are Flagged": ":material/person_search:  Explain customer",
-        "Global insights": ":material/bar_chart:  Churn insights",
-        "Follow-up Planner": ":material/checklist:  Actions",
+        "Why Customers Are Flagged": ":material/person_search:  Local SHAP",
+        "Global insights": ":material/bar_chart:  Global SHAP",
+        "Follow-up Planner": ":material/checklist:  Marketing actions",
         "Store Orders (Preview)": ":material/receipt_long:  Order history",
         "Research Lab": ":material/science:  Model results",
         "Settings": ":material/settings:  Settings",
     }.get(name, name),
 )
 if st.session_state.get("predictions") is not None:
-    st.sidebar.button("Change data", on_click=go_to, args=("Check Customers",),
-                      use_container_width=True)
+    st.sidebar.caption(f"{len(st.session_state.predictions):,} records · {st.session_state.get('prediction_source', 'Current analysis')}")
+    if history_available:
+        with st.sidebar.expander("Switch dataset"):
+            st.button("All customers · latest", on_click=load_history, args=(True,), use_container_width=True)
+            st.button("All historical records", on_click=load_history, args=(False,), use_container_width=True)
+            if SAMPLE_PATH.exists():
+                st.button("Chapter 4 demo · 200", on_click=analyse_example, args=(False,), use_container_width=True)
 if bundle is not None:
     if MODEL_PATH == FULL_MODEL_PATH:
-        st.sidebar.success("Full tuned XGBoost model loaded")
+        st.sidebar.caption("●  Full tuned XGBoost model loaded")
     else:
         st.sidebar.warning("Earlier demo model loaded; full candidate not found")
 else:
@@ -213,16 +256,12 @@ with st.sidebar.expander("Help"):
     st.markdown(
         "**Predict:** upload prepared REES46 customer data.  \n"
         "**Customers:** search churn risk results.  \n"
-        "**Explain customer** shows individual SHAP contributions. **Churn insights** shows global SHAP importance.  \n"
+        "**Local SHAP** shows individual SHAP contributions. **Global SHAP** shows global SHAP importance.  \n"
         "**Actions:** plan customer follow-ups.  \n"
         "**Order history:** view past orders only.  \n"
         "**Model Results:** research metrics."
     )
 st.sidebar.caption("Research prototype · No automatic customer messages")
-if st.session_state.get("predictions") is not None:
-    st.sidebar.caption(f"{len(st.session_state.predictions):,} records · {st.session_state.get('prediction_source', 'Current analysis')}")
-
-
 if page == "Business Home":
     result, _ = session_predictions()
     source = st.session_state.get("prediction_source", "Current analysis")
@@ -255,6 +294,8 @@ if page == "Business Home":
         elif not SAMPLE_PATH.exists():
             st.caption("Example unavailable on this device. Use a prepared activity file.")
     else:
+        if "observed_churn" in result:
+            st.caption("Historical review includes training data. Use Model results for independent test metrics.")
         summary = churn_overview(result)
         cutoff = st.session_state.get("applied_threshold", 0.5) * 100
         card_grid([
@@ -269,25 +310,24 @@ if page == "Business Home":
         ], columns=4, metric=True)
         st.html(distribution(result, summary))
         st.caption(f"Predicted churn is the share of records scoring at least {cutoff:g}/100. Actual churn may differ.")
-        section_block("Customers to review", "Highest scores first. Each record represents one customer period.")
-        ranked = result.sort_values("predicted_no_purchase_risk", ascending=False)
-        st.html(review_table(display_predictions(ranked)))
+        section_block("SHAP explanations", "See what influenced one score or compare patterns across the entire selection.")
         left, right = st.columns(2)
         with left:
-            st.button("View all customers →", type="primary", use_container_width=True,
-                      on_click=go_to, args=("Customer List",), key="home_customer_list")
+            st.button("Local SHAP · One customer", type="primary", use_container_width=True,
+                      on_click=go_to, args=("Why Customers Are Flagged",), key="home_explain_button")
         with right:
-            st.button("Explore global SHAP", use_container_width=True, on_click=go_to,
-                      args=("Global insights",))
-        a, b = st.columns(2, gap="medium")
-        with a:
-            st.button("Recommended actions →", on_click=go_to,
-                      args=("Follow-up Planner",), type="primary",
-                      use_container_width=True, key="home_plan_button")
-        with b:
-            st.button("Explain churn score →", on_click=go_to,
-                      args=("Why Customers Are Flagged",),
-                      use_container_width=True, key="home_explain_button")
+            st.button("Global SHAP · All records", key="home_global", use_container_width=True,
+                      on_click=go_to, args=("Global insights",))
+        section_block("Marketing priorities", f"{summary['high']:,} high-risk records · Check delivery and support issues before offering an incentive.")
+        if "observed_churn" in result:
+            st.write(f"**{int(result['observed_churn'].eq(1).sum()):,} records labelled as churn** in the historical data. Check for later purchases before a win-back campaign.")
+        st.button("See recommended actions →", on_click=go_to,
+                  args=("Follow-up Planner",), use_container_width=True, key="home_plan_button")
+        section_block("Customers to review", "Highest scores first. Each record represents one customer period.")
+        ranked = result.sort_values("predicted_no_purchase_risk", ascending=False)
+        st.html(review_table(display_predictions(ranked.head(5))))
+        st.button("View all customers →", use_container_width=True,
+                  on_click=go_to, args=("Customer List",), key="home_customer_list")
         with st.expander("What does the churn percentage mean?"):
             st.write(
                 "This is the share of analysed records flagged by the model's "
@@ -572,6 +612,11 @@ elif page == "Check Customers":
     if bundle is None:
         st.error("The prediction model has not been loaded. Check that artifacts/churniq_rees46.joblib exists.")
     else:
+        if history_available:
+            st.write("**REES46 archive** · Use the latest period for one row per customer. All periods includes repeated customers and training records.")
+            left, right = st.columns(2)
+            left.button("All customers · latest period", key="data_latest", on_click=load_history)
+            right.button("All historical periods", key="data_history", on_click=load_history, args=(False,))
         example_ready = st.session_state.pop("example_ready", False)
         if example_ready:
             st.success("Historical example ready. These records were held out of training.")
@@ -647,6 +692,10 @@ elif page == "Customer List":
     result, _ = predictions_or_help()
     if result is not None:
         display = display_predictions(result)
+        if "period" in result:
+            display["Period"] = result["period"]
+            display["Historical outcome"] = result["observed_churn"].map({1: "Churn", 0: "No churn"})
+            st.caption("Period 0 is the latest. A flag is a prediction. The historical outcome is the original dataset label.")
         section_block("Find the customers you want to review")
         chosen_levels = st.multiselect(
             "Show customers marked",
@@ -678,12 +727,9 @@ elif page == "Customer List":
             st.subheader("Explain one customer")
             chosen_idx = st.selectbox(
                 "Choose a record to explain",
-                options=chosen.index.tolist(),
-                format_func=lambda idx: (
-                    f"{result.iloc[idx]['customer_id']} — "
-                    f"{display_priority(result.iloc[idx]['risk_band'])}, "
-                    f"score {result.iloc[idx]['predicted_no_purchase_risk_pct']:.1f}/100"
-                ),
+                options=chosen.index[:500].tolist(),
+                help="Choose from the first 500 matches. Search by ID above to reach any record.",
+                format_func=lambda idx: record_label(result, idx),
                 key="list_explain_customer",
             )
             st.button(
@@ -703,18 +749,25 @@ elif page == "Customer List":
 
 
 elif page == "Global insights":
-    title_block("GLOBAL SHAP  /  SAMPLE", "Churn insights",
+    title_block("ALL SELECTED RECORDS", "Global SHAP explanations",
                 "Which shopping behaviours influenced scores most across these records?")
     result, raw = predictions_or_help()
     if bundle is not None and result is not None:
-        section_block("Average impact on the model", f"First {min(len(raw), 200):,} of {len(raw):,} records in input order. Longer bars mean a stronger influence in either direction.")
+        section_block("What influences churn scores most?", f"All {len(raw):,} records · {result['customer_id'].nunique():,} customer IDs. Each record has equal weight.")
         try:
-            global_detail = explain(bundle, raw, max_rows=min(200, len(raw)))
-            important = top_global(global_detail).copy()
+            if "global_shap" not in st.session_state:
+                meter = st.progress(0.0, text="Calculating SHAP across every selected record…")
+                try:
+                    st.session_state.global_shap = global_importance(bundle, raw, progress=meter.progress)
+                finally:
+                    meter.empty()
+            important = st.session_state.global_shap.copy()
             important["Shopping signal"] = signal_labels(important["feature"])
+            st.info("Strongest signals · " + " / ".join(important["Shopping signal"].head(3)))
+            st.caption("Top 10 by average absolute influence. Longer bars mean stronger effects in either direction.")
             st.plotly_chart(
                 px.bar(
-                    important.sort_values("mean_abs_shap_log_odds"), color_discrete_sequence=["#54dfc2"],
+                    important.head(10).sort_values("mean_abs_shap_log_odds"), color_discrete_sequence=["#54dfc2"],
                     x="mean_abs_shap_log_odds",
                     y="Shopping signal", orientation="h", template="plotly_dark",
                     labels={
@@ -725,7 +778,7 @@ elif page == "Global insights":
                 use_container_width=True,
             )
             st.caption(
-                "This chart summarises up to 200 records from the current analysis. "
+                "All selected records contribute to these averages. "
                 "It measures influence, not whether a signal increases or decreases risk."
             )
             with st.expander("See feature names and exact values"):
@@ -739,20 +792,28 @@ elif page == "Global insights":
 elif page == "Why Customers Are Flagged":
     title_block(
         "LOCAL SHAP  /  ONE RECORD",
-        "What shaped this score?",
+        "Local SHAP explanation",
         "See the main signals behind the prediction and choose a next step.",
     )
     result, raw = predictions_or_help()
     if bundle is not None and result is not None:
-        selected = st.selectbox(
-            "Choose a customer record",
-            range(len(result)),
-            index=min(int(st.session_state.get("focused_customer_idx", 0)), len(result) - 1),
-            format_func=lambda idx: (
-                f"{result.iloc[idx]['customer_id']} · "
-                f"{result.iloc[idx]['predicted_no_purchase_risk_pct']:.1f}/100 risk score"
-            ),
-        )
+        focus = min(int(st.session_state.get("focused_customer_idx", 0)), len(result)-1)
+        query = st.text_input("Find any customer by ID", placeholder="Type an ID or part of it")
+        ids = result["customer_id"].astype(str)
+        matches = result.index[ids.str.contains(query, regex=False, case=False)] if query else result.index
+        if matches.empty:
+            st.info("No matching customer. Try a shorter ID.")
+            st.stop()
+        choices = matches[:500].tolist()
+        if query:
+            exact = result.index[ids.str.lower().eq(query.lower())].tolist()
+            choices = list(dict.fromkeys(exact + choices))
+        if focus in matches and focus not in choices:
+            choices.insert(0, focus)
+        selected = st.selectbox("Choose a customer record", choices,
+            index=choices.index(focus) if not query and focus in choices else 0,
+            format_func=lambda idx: record_label(result, idx),
+            help="Search by ID to narrow the first 500 results. Period 0 is the latest.")
         st.session_state["focused_customer_idx"] = int(selected)
         selected_row = result.iloc[selected]
         col1, col2 = st.columns(2)
@@ -779,13 +840,14 @@ elif page == "Why Customers Are Flagged":
                 )
             else:
                 st.write("No single risk-increasing signal stands out. Check the customer's history.")
-            st.dataframe(
-                most[["Shopping signal", "Effect on score"]],
-                hide_index=True, use_container_width=True,
-            )
+            st.html(signal_bars(most))
+            st.caption("Longer bars have more influence. Left lowers the score. Right raises it. These are model signals, not proven causes.")
             section_block("Recommended action")
-            st.info(suggested_review_action(selected_row["risk_band"]))
-            with st.expander("What to check from SHAP signals"):
+            if selected_row.get("observed_churn") == 1:
+                st.info("Historical churn label · " + WIN_BACK)
+            else:
+                st.info(suggested_review_action(selected_row["risk_band"]))
+            with st.expander("What to check from SHAP signals", expanded=True):
                 review_prompts = suggested_review_checks(
                     list(zip(local["feature"], local["contribution_log_odds"]))
                 )
@@ -824,6 +886,7 @@ elif page == "Why Customers Are Flagged":
             )
             st.button("Compare with the whole sample", on_click=go_to, args=("Global insights",))
             with st.expander("Technical explanation (for researchers)"):
+                st.dataframe(most[["Shopping signal", "Effect on score"]], hide_index=True)
                 st.write("Method: SHAP. The underlying contributions are in model log-odds, not percentage points.")
                 st.dataframe(
                     local[["feature", "contribution_log_odds", "model_input_value"]],
@@ -852,7 +915,7 @@ elif page == "Follow-up Planner":
             row = result.iloc[focus]
             with st.container(border=True):
                 st.text(f"Selected record · {row['customer_id']} · {display_priority(row['risk_band'])}")
-                st.write(suggested_review_action(row["risk_band"]))
+                st.write(WIN_BACK if row.get("observed_churn") == 1 else suggested_review_action(row["risk_band"]))
                 st.button("Review this score", on_click=go_to, args=("Why Customers Are Flagged", int(focus)))
         summary = churn_overview(result)
         section_block(
@@ -860,13 +923,23 @@ elif page == "Follow-up Planner":
             f"{summary['high']:,} high-priority and "
             f"{summary['moderate']:,} medium-priority records to review.",
         )
-        shortlisted = result.loc[result["risk_band"].isin(["High", "Moderate"])]
+        groups = {"Needs attention and monitor": result["risk_band"].isin(["High", "Moderate"]),
+                  "High risk": result["risk_band"].eq("High"),
+                  "Model flagged": result["predicted_no_purchase_next_4_weeks"].eq(1),
+                  "All records": result["risk_band"].notna()}
+        if "observed_churn" in result:
+            groups["Historical churn"] = result["observed_churn"].eq(1)
+            st.info("Win-back review · " + WIN_BACK)
+            st.caption("Historical outcomes are separate from model flags. Use the latest period to avoid repeated contacts.")
+        group = st.selectbox("Choose a marketing audience", list(groups))
+        shortlisted = result.loc[groups[group]]
+        st.caption(f"{len(shortlisted):,} records · {shortlisted['customer_id'].nunique():,} customer IDs")
         actions = recommended_actions_for_customers(shortlisted)
         actions = actions.sort_values("Risk score", ascending=False)
         if actions.empty:
-            st.info("No high- or medium-priority records in this analysis.")
+            st.info("No records match this audience.")
         else:
-            st.dataframe(actions.head(25), use_container_width=True, hide_index=True)
+            st.dataframe(actions, use_container_width=True, hide_index=True)
             st.download_button(
                 "Download action list (CSV)",
                 actions.to_csv(index=False), file_name="churniq_recommended_actions.csv",
@@ -1087,6 +1160,7 @@ elif page == "Settings":
             st.write(f"Prepared activity features required: {len(bundle['features'])}")
             st.dataframe(pd.DataFrame({"Feature name": bundle["features"]}), hide_index=True)
     if st.button("Clear analysed customers"):
+        st.session_state.pop("global_shap", None)
         st.session_state.pop("predictions", None)
         st.session_state.pop("customers", None)
         st.session_state.pop("prediction_source", None)

@@ -88,6 +88,56 @@ CSS = """
 .cq-bin i{animation:rise .55s ease-out}.cq-hero,.cq-charts{animation:appear .32s ease-out}
 .stButton button,[data-testid=stSidebar] label{transition:background .18s,color .18s}
 @keyframes rise{from{transform:scaleY(0)}}@keyframes appear{from{opacity:.4;transform:translateY(4px)}}}
+
+/* Frosted panels over a fixed, low-contrast blue background. */
+[data-testid=stApp]{
+ background:radial-gradient(ellipse at 38% 5%,#1a485b 0,transparent 46%),
+ radial-gradient(ellipse at 96% 35%,#273754,transparent 51%),#090f17;
+ background-attachment:fixed;--sub:#c2d2db;--line:#aaccdd24;--panel:#142330}
+[data-testid=stHeader]{background:linear-gradient(#080e17c9,transparent)}
+[data-testid=stSidebar]{background:linear-gradient(165deg,#0c1623f5,#0b111ae8);
+ border-right:1px solid #bad9ff24;backdrop-filter:blur(24px)}
+[data-testid=stSidebar] [data-testid=stSidebarUserContent]{padding:1rem 1rem 2rem}
+[data-testid=stSidebar] [role=radiogroup]{
+ padding:7px;border-radius:20px;background:#050d1866;border:1px solid #c0deff16;
+ box-shadow:0 12px 45px #030b151f;gap:4px}
+[data-testid=stSidebar] [role=radiogroup] label{
+ width:100%!important;min-width:100%;border:1px solid transparent;
+ padding:10px 12px;border-radius:13px;color:#c0d2de}
+[data-testid=stSidebar] [role=radiogroup] label p{font-weight:540;font-size:.92rem;display:flex;align-items:center;gap:9px}
+[data-testid=stSidebar] [role=radiogroup] label span[data-testid=stIconMaterial]{font-size:20px;color:#8dd4dc}
+[data-testid=stSidebar] [role=radiogroup] label:has(input:checked){
+ background:linear-gradient(105deg,#51eac338,#5092c22b);color:#ccfff6;
+ border-color:#71efd347;box-shadow:inset 0 1px #fff2,0 5px 18px #06141c55}
+[data-testid=stSidebar] [role=radiogroup] label:hover{background-color:#98c6ed17}
+.cq-card,.cq-chart,[data-testid=stMetric],.cq-signals,.cq-table{
+ background:linear-gradient(132deg,#bddeff16,#7098bb08),#101e2b88;
+ border:1px solid #c7e9ff26;border-radius:18px;backdrop-filter:blur(24px) saturate(135%);
+ box-shadow:inset 0 1px #ffffff0e,0 10px 28px #0002}
+.cq-table{border-collapse:separate;border-spacing:0;overflow:hidden}
+.cq-card-label,.cq-chart small,.cq-axis{color:#cbdce5}
+.cq-card-label{font-weight:600}
+.cq-card-value{font-weight:660;font-size:clamp(1.55rem,2.4vw,2.25rem)}
+.cq-eyebrow{color:#93eddf}.cq-section-title{font-size:1.18rem;letter-spacing:-.02em}
+.cq-section{margin-top:6px}
+.stButton button{background:#b4d7ff12;border:1px solid #abd5ef40;border-radius:12px;min-height:44px}
+.stButton button:hover:enabled{background:#6be5d627}
+.st-key-home_explain_button button,.st-key-home_global button{min-height:56px;font-weight:700}
+.st-key-home_global button{background:linear-gradient(115deg,#5183b950,#447bb924);color:#d5efff;border-color:#9ed5ff88}
+.cq-signals{padding:14px 18px}
+.cq-signal{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(70px,1fr) 76px;align-items:center;gap:10px;
+ font-size:.87rem;padding:10px 0;border-bottom:1px solid var(--line)}
+.cq-signal:last-child{border:none}.cq-signal b{text-align:right;font-weight:600}
+.cq-impact{position:relative;height:10px;background:#080f184d;border-radius:4px}
+.cq-impact:after{content:"";position:absolute;border-left:1px solid #fff9;height:16px;left:50%;top:-3px}
+.cq-impact i{position:absolute;height:100%;border-radius:3px}
+@media(max-width:1110px) and (min-width:768px){
+ [data-testid=stSidebar]:not([aria-expanded=false]){max-width:236px!important;min-width:236px!important}
+ [data-testid=stSidebar] [role=radiogroup] label{padding:9px 6px}}
+@media(prefers-reduced-motion:no-preference){
+ [data-testid=stSidebar] [role=radiogroup] label:hover{transform:translateX(2px)}
+ [data-testid=stSidebar] [role=radiogroup] label{transition:transform .18s ease,background .2s ease}
+ .cq-signals{animation:appear .3s ease-out}}
 </style>
 
 """
@@ -203,3 +253,20 @@ def review_table(view):
         '<table class="cq-table"><thead><tr><th>Customer ID</th><th>Priority</th>'
         '<th>Churn flag</th><th>Score / 100</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table>"
     )
+
+def signal_bars(frame):
+    """Draw signed local SHAP bars around zero, using a common absolute scale."""
+    scale = max(float(frame["contribution_log_odds"].abs().max()), 1e-12)
+    rows = []
+    for _, row in frame.iterrows():
+        value = float(row["contribution_log_odds"])
+        color = "#ffa36c" if value > 0 else "#54dfc2"
+        edge = "left" if value > 0 else "right"
+        direction = "Raises" if value > 0 else "Lowers" if value < 0 else "Neutral"
+        rows.append(
+            f'<div class="cq-signal"><span>{_safe(row["Shopping signal"])}</span>'
+            f'<div class="cq-impact" title="{value:+.4f} log-odds"><i style="{edge}:50%;'
+            f'width:{abs(value)/scale*50:.3f}%;background:{color}"></i></div>'
+            f'<b style="color:{color}">{direction}</b></div>'
+        )
+    return '<div class="cq-signals">' + "".join(rows) + '</div>'

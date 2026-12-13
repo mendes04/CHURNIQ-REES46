@@ -7,7 +7,7 @@ Verify that window against the source before making a timed claim.
 ## Reproduce the five screens in Section 4.9
 
 Use the local full candidate and the historical Chapter 4 sample. Neither file is published here.
-Start a fresh session with the default 0.50 flag threshold.
+Keep the default 0.50 flag threshold. Under Switch dataset select Chapter 4 demo · 200 before reproducing Figures 4.7–4.11.
 
 | Figure | Screen | What to capture after the redesign |
 | --- | --- | --- |
@@ -17,11 +17,25 @@ Start a fresh session with the default 0.50 flag threshold.
 | 4.10 | Explain | Explain the top record. Check 99.4/100 and Needs attention. |
 | 4.11 | Actions | Open the planner. Verify the selected record and suggested manual review. |
 
-Overview opens the historical sample automatically when both local files are present.
-After clearing results in Settings, Overview offers the original upload and example choices.
-Uploaded data stays in the current session. A new session returns to the historical example.
-Churn insights displays global SHAP importance for the first 200 input rows at most.
-Explain customer displays local SHAP contributions for a single selected record.
+## Scope of the expanded dashboard
+
+With the full model and local archive, Overview defaults to time_step 0.
+That period has one row per customer (21,605 IDs). All historical records
+includes 112,610 customer-period observations across steps 0–6, with repeated IDs.
+These views include training observations and cannot establish test performance.
+The separate Chapter 4 demo uses the original 200 held-out records.
+If the archive is missing, the dashboard can still use the installed sample or a compatible upload.
+
+Local SHAP explains one selected observation. Global SHAP computes the mean
+absolute contribution per feature across every selected row in batches.
+Each row has equal weight, so customers with more periods contribute more in the archive view.
+Only the top ten features are charted. The detailed table contains all selected features.
+
+Marketing actions distinguishes a model flag from the historical target_event label.
+The latter is joined after scoring and only for the known local archive.
+Check later purchases, service issues and consent before acting on any record.
+The system does not send messages or establish retention effectiveness.
+Use the latest period for a single review per customer. Uploaded data remains session-based.
 
 Refresh these figures together if the report describes this build. Redact identifiers consistently.
 Table 4.16 describes the original demonstration. Distinguish later functional checks from the original evidence.

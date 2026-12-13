@@ -96,3 +96,29 @@ def test_action_suggestions_are_visible_without_changing_predictions():
 
 def test_empty_churn_overview_does_not_invent_a_churn_rate():
     assert churn_overview(pd.DataFrame())["flagged_pct"] == 0.0
+
+
+def test_winback_uses_observed_outcome_and_keeps_model_flag_separate():
+    rows = pd.DataFrame({
+        "customer_id": ["A", "B"], "risk_band": ["High", "Low"],
+        "predicted_no_purchase_risk": [.9, .2],
+        "predicted_no_purchase_next_4_weeks": [1, 0],
+        "period": [0, 1], "observed_churn": [0, 1],
+    })
+    actions = recommended_actions_for_customers(rows)
+    assert actions["Historical outcome"].tolist() == ["No churn", "Churn"]
+    assert "support" in actions.iloc[0]["Suggested next step"]
+    assert "welcome-back" in actions.iloc[1]["Suggested next step"]
+    assert actions.iloc[1]["Churn flag"] == "Not flagged"
+
+
+def test_global_shap_weights_every_row_including_tail(monkeypatch):
+    import numpy as np
+    import churniq.explain as module
+
+    rows = pd.DataFrame({"x": [1.] * 200 + [-202.]})
+    monkeypatch.setattr(module, "explain", lambda model, batch, max_rows: {"values": batch.to_numpy()})
+    progress = []
+    result = module.global_importance({"selected_names": ["x"]}, rows, 100, progress.append)
+    assert result.iloc[0]["mean_abs_shap_log_odds"] == 2
+    assert len(progress) == 3 and progress[-1] == 1

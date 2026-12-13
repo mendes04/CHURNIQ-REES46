@@ -39,3 +39,20 @@ def top_global(shap_result, limit: int = 16):
     inds = np.argsort(-means)[:limit]
     return pd.DataFrame({"feature": np.asarray(shap_result["feature_names"])[inds],
                          "mean_abs_shap_log_odds": means[inds]})
+
+
+def global_importance(artifact, raw, batch_size=2048, progress=None):
+    """Mean absolute TreeSHAP over every row, including a partial final batch."""
+    if raw.empty or batch_size < 1:
+        raise ValueError("Use non-empty records and a positive batch size.")
+    total = np.zeros(len(artifact["selected_names"]), dtype=float)
+    for start in range(0, len(raw), batch_size):
+        batch = raw.iloc[start:start + batch_size]
+        values = explain(artifact, batch, max_rows=len(batch))["values"]
+        total += np.abs(values).sum(axis=0, dtype=float)
+        if progress:
+            progress((start + len(batch)) / len(raw))
+    return pd.DataFrame({
+        "feature": artifact["selected_names"],
+        "mean_abs_shap_log_odds": total / len(raw),
+    }).sort_values("mean_abs_shap_log_odds", ascending=False, ignore_index=True)
