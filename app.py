@@ -28,7 +28,7 @@ from churniq.explain import explain, top_global, top_local
 from churniq.model import load, predict
 from churniq.store_orders import suggest_order_columns, summarize_orders
 from churniq.order_readiness import canonical_orders, assess_prediction_readiness
-from churniq.ui import CSS, hero, section, cards, guide
+from churniq.ui import CSS, hero, section, cards, guide, distribution, review_table
 from churniq.thesis_alignment import (
     PROJECT_TITLE, CHURN_PROXY_NOTE, TARGET_RECONCILIATION_NOTE,
     THESIS_CHURN_DEFINITION, MODEL_CHURN_DEFINITION, model_artifact_label,
@@ -101,6 +101,14 @@ def helpful_note(title, description):
     st.markdown(guide(title, description), unsafe_allow_html=True)
 
 
+def signal_labels(features):
+    """Keep distinct SHAP inputs separate when plain names coincide."""
+    labels = features.map(readable_feature)
+    repeated = labels.duplicated(keep=False)
+    qualified = labels.where(~repeated, labels + " · " + features.str.rsplit("_", n=1).str[-1])
+    return qualified.where(~qualified.duplicated(keep=False), features)
+
+
 def show_customer_table(result, limit=None):
     view = display_predictions(result)
     view = view.sort_values("Risk score", ascending=False)
@@ -142,10 +150,10 @@ def run_customer_predictions(data, source_label, identifier=None):
         return False
 
 
-def analyse_example():
+def analyse_example(open_results=True):
     try:
         sample = load_csv(SAMPLE_PATH)
-        if run_customer_predictions(sample, "REES46 historical example", "user_id"):
+        if run_customer_predictions(sample, "REES46 historical example", "user_id") and open_results:
             go_to("Check Customers")
             st.session_state.example_ready = True
     except Exception as error:
@@ -153,6 +161,12 @@ def analyse_example():
 
 
 bundle = model_bundle()
+# Load the historical demonstration once. Clearing a session must leave it empty.
+if "workspace_started" not in st.session_state:
+    st.session_state.workspace_started = True
+    if bundle is not None and SAMPLE_PATH.exists() and session_predictions()[0] is None:
+        analyse_example(open_results=False)
+
 st.sidebar.markdown(
     '<div class="cq-brand"><div class="cq-brand-title">CHURN<span>IQ</span></div>'
     '<div class="cq-brand-caption">CUSTOMER RETENTION</div></div>',
@@ -165,6 +179,7 @@ page = st.sidebar.radio(
         "Check Customers",
         "Customer List",
         "Why Customers Are Flagged",
+        "Global insights",
         "Follow-up Planner",
         "Store Orders (Preview)",
         "Research Lab",
@@ -173,21 +188,20 @@ page = st.sidebar.radio(
     key="navigation_page",
     label_visibility="collapsed",
     format_func=lambda name: {
-        "Business Home": "⌂  Home",
-        "Check Customers": "◎  Predict",
-        "Customer List": "☷  Customers",
-        "Why Customers Are Flagged": "◇  Explain",
-        "Follow-up Planner": "✦  Actions",
-        "Store Orders (Preview)": "▣  Order history",
-        "Research Lab": "◈  Model Results",
-        "Settings": "⚙  Settings",
+        "Business Home": ":material/dashboard:  Overview",
+        "Check Customers": ":material/upload_file:  Predict",
+        "Customer List": ":material/group:  Customers",
+        "Why Customers Are Flagged": ":material/person_search:  Explain customer",
+        "Global insights": ":material/bar_chart:  Churn insights",
+        "Follow-up Planner": ":material/checklist:  Actions",
+        "Store Orders (Preview)": ":material/receipt_long:  Order history",
+        "Research Lab": ":material/science:  Model results",
+        "Settings": ":material/settings:  Settings",
     }.get(name, name),
 )
-workflow = ["Business Home", "Check Customers", "Customer List",
-            "Why Customers Are Flagged", "Follow-up Planner"]
-if page in workflow:
-    step = workflow.index(page) + 1
-    st.sidebar.progress(step / len(workflow), text=f"Step {step} of 5 · {['Home', 'Predict', 'Customers', 'Explain', 'Actions'][step-1]}")
+if st.session_state.get("predictions") is not None:
+    st.sidebar.button("Change data", on_click=go_to, args=("Check Customers",),
+                      use_container_width=True)
 if bundle is not None:
     if MODEL_PATH == FULL_MODEL_PATH:
         st.sidebar.success("Full tuned XGBoost model loaded")
@@ -199,7 +213,7 @@ with st.sidebar.expander("Help"):
     st.markdown(
         "**Predict:** upload prepared REES46 customer data.  \n"
         "**Customers:** search churn risk results.  \n"
-        "**Explain:** see what raised or lowered a score.  \n"
+        "**Explain customer** shows individual SHAP contributions. **Churn insights** shows global SHAP importance.  \n"
         "**Actions:** plan customer follow-ups.  \n"
         "**Order history:** view past orders only.  \n"
         "**Model Results:** research metrics."
@@ -210,12 +224,11 @@ if st.session_state.get("predictions") is not None:
 
 
 if page == "Business Home":
-    title_block(
-        "CUSTOMER RETENTION",
-        "Who needs your attention?",
-        "Review churn risk, see what shaped each score and plan a personal follow-up.",
-    )
     result, _ = session_predictions()
+    source = st.session_state.get("prediction_source", "Current analysis")
+    title_block("CUSTOMER RETENTION", "Overview",
+                f"{source}  ·  {len(result):,} records  ·  {result['customer_id'].nunique():,} customer IDs"
+                if result is not None else "Choose a data source to start reviewing customer activity.")
     if result is None:
         section_block("Start a review", "Try the historical example without uploading anything, or bring a prepared REES46 activity file.")
         left, right = st.columns(2)
@@ -243,66 +256,29 @@ if page == "Business Home":
             st.caption("Example unavailable on this device. Use a prepared activity file.")
     else:
         summary = churn_overview(result)
-        total = summary["records"]
-        st.caption(
-            f"{st.session_state.get('prediction_source', 'Current analysis')} · "
-            f"{total:,} records · {result['customer_id'].nunique():,} customer IDs"
-        )
-        section_block("Churn snapshot", f"Flag applied at {st.session_state.get('applied_threshold', 0.5)*100:g} out of 100. Priority groups use separate rules.")
+        cutoff = st.session_state.get("applied_threshold", 0.5) * 100
         card_grid([
-            {"icon": "📉", "label": "Predicted churn", "value": f"{summary['flagged_pct']:.1f}%",
-             "description": f"{summary['flagged']:,} of {total:,} records flagged.", "tone": "rose"},
-            {"icon": "🚩", "label": "High priority", "value": f"{summary['high']:,}",
-             "description": "Risk score 70 or above.", "tone": "amber"},
-            {"icon": "👀", "label": "Monitor", "value": f"{summary['moderate']:,}",
-             "description": "Risk score 40–69.9.", "tone": "purple"},
-            {"icon": "👥", "label": "Records checked", "value": f"{total:,}",
-             "description": f"Average score {summary['average_score']:.1f}/100.", "tone": "teal"},
+            {"label": "Predicted churn", "value": f"{summary['flagged_pct']:.1f}%",
+             "description": f"{summary['flagged']:,} records flagged", "tone": "rose"},
+            {"label": "Needs attention", "value": f"{summary['high']:,}",
+             "description": "Scores of 70 or more"},
+            {"label": "Monitor", "value": f"{summary['moderate']:,}",
+             "description": "40 to below 70"},
+            {"label": "Average score", "value": f"{summary['average_score']:.1f}",
+             "description": "Out of 100", "tone": "teal"},
         ], columns=4, metric=True)
-        st.caption(
-            "Predicted churn % = records flagged by the model at the applied threshold, "
-            "not the actual churn rate. Scores are not calibrated probabilities. "
-            "The 70/40 priority bands are separate from the prediction threshold."
-        )
-        left, right = st.columns([1, 1.5], gap="large")
+        st.html(distribution(result, summary))
+        st.caption(f"Predicted churn is the share of records scoring at least {cutoff:g}/100. Actual churn may differ.")
+        section_block("Customers to review", "Highest scores first. Each record represents one customer period.")
+        ranked = result.sort_values("predicted_no_purchase_risk", ascending=False)
+        st.html(review_table(display_predictions(ranked)))
+        left, right = st.columns(2)
         with left:
-            with st.container(border=True):
-                st.markdown("#### Risk breakdown")
-                chart_data = pd.DataFrame({
-                    "Group": ["High", "Monitor", "Lower"],
-                    "Records": [summary["high"], summary["moderate"], summary["low"]],
-                })
-                fig = px.bar(
-                    chart_data, x="Group", y="Records", color="Group",
-                    text="Records", template="plotly_dark",
-                    color_discrete_map={
-                        "High": "#f58da4", "Monitor": "#efbf76", "Lower": "#5ad7c4",
-                    },
-                )
-                fig.update_layout(
-                    height=300, showlegend=False, xaxis_title=None,
-                    margin=dict(t=15, b=5, l=5, r=5),
-                )
-                st.plotly_chart(fig, use_container_width=True)
+            st.button("View all customers →", type="primary", use_container_width=True,
+                      on_click=go_to, args=("Customer List",), key="home_customer_list")
         with right:
-            with st.container(border=True):
-                st.markdown("#### Customers to review")
-                st.caption("Highest model scores first.")
-                show_customer_table(result, limit=7)
-                st.button(
-                    "View all customers →", type="primary",
-                    on_click=go_to, args=("Customer List",),
-                    key="home_customer_list", use_container_width=True,
-                )
-        section_block("What should your team do?")
-        card_grid([
-            {"icon": "🔍", "label": "Review risky customers",
-             "description": "Check orders and support problems first.", "tone": "rose"},
-            {"icon": "💌", "label": "Offer useful help",
-             "description": "Send a suitable update only with consent.", "tone": "purple"},
-            {"icon": "📈", "label": "Check what works",
-             "description": "Track later purchases before claiming success.", "tone": "teal"},
-        ])
+            st.button("Explore global SHAP", use_container_width=True, on_click=go_to,
+                      args=("Global insights",))
         a, b = st.columns(2, gap="medium")
         with a:
             st.button("Recommended actions →", on_click=go_to,
@@ -319,7 +295,7 @@ if page == "Business Home":
                 "who churned, and is not an exact probability. The research model's "
                 "target definition must be confirmed against the REES46 source."
             )
-            risk_note()
+        risk_note()
 
     with st.expander("General tips for reducing churn"):
         st.write(
@@ -585,7 +561,7 @@ elif page == "Store Orders (Preview)":
 
 elif page == "Check Customers":
     title_block(
-        "START HERE",
+        "CUSTOMER ACTIVITY",
         "Predict churn",
         "Upload customer data and see who may need attention.",
     )
@@ -596,9 +572,10 @@ elif page == "Check Customers":
     if bundle is None:
         st.error("The prediction model has not been loaded. Check that artifacts/churniq_rees46.joblib exists.")
     else:
-        if st.session_state.pop("example_ready", False):
+        example_ready = st.session_state.pop("example_ready", False)
+        if example_ready:
             st.success("Historical example ready. These records were held out of training.")
-        with st.expander("Choose data", expanded=st.session_state.get("predictions") is None):
+        with st.expander("Choose data", expanded=not example_ready):
             upload_tab, sample_tab = st.tabs(["Upload your prepared file", "Try an example"])
             with upload_tab:
                 uploaded = st.file_uploader("Choose customer-activity CSV", type="csv")
@@ -725,9 +702,43 @@ elif page == "Customer List":
         risk_note()
 
 
+elif page == "Global insights":
+    title_block("GLOBAL SHAP  /  SAMPLE", "Churn insights",
+                "Which shopping behaviours influenced scores most across these records?")
+    result, raw = predictions_or_help()
+    if bundle is not None and result is not None:
+        section_block("Average impact on the model", f"First {min(len(raw), 200):,} of {len(raw):,} records in input order. Longer bars mean a stronger influence in either direction.")
+        try:
+            global_detail = explain(bundle, raw, max_rows=min(200, len(raw)))
+            important = top_global(global_detail).copy()
+            important["Shopping signal"] = signal_labels(important["feature"])
+            st.plotly_chart(
+                px.bar(
+                    important.sort_values("mean_abs_shap_log_odds"), color_discrete_sequence=["#54dfc2"],
+                    x="mean_abs_shap_log_odds",
+                    y="Shopping signal", orientation="h", template="plotly_dark",
+                    labels={
+                        "mean_abs_shap_log_odds": "Average influence (model units)"
+                    },
+                    hover_data={"feature": True},
+                ),
+                use_container_width=True,
+            )
+            st.caption(
+                "This chart summarises up to 200 records from the current analysis. "
+                "It measures influence, not whether a signal increases or decreases risk."
+            )
+            with st.expander("See feature names and exact values"):
+                st.dataframe(important, hide_index=True, use_container_width=True)
+                st.caption("Mean absolute SHAP contributions are measured in log-odds. These associations do not prove cause and effect.")
+        except Exception as error:
+            st.error(f"Could not compute global SHAP values: {error}")
+        st.button("Explain one customer →", on_click=go_to, args=("Why Customers Are Flagged",))
+
+
 elif page == "Why Customers Are Flagged":
     title_block(
-        "UNDERSTAND THE SIGNALS",
+        "LOCAL SHAP  /  ONE RECORD",
         "What shaped this score?",
         "See the main signals behind the prediction and choose a next step.",
     )
@@ -751,7 +762,7 @@ elif page == "Why Customers Are Flagged":
         try:
             detail = explain(bundle, raw.iloc[[selected]], max_rows=1)
             local = top_local(detail, 0).copy()
-            local["Shopping signal"] = local["feature"].map(readable_feature)
+            local["Shopping signal"] = signal_labels(local["feature"])
             local["Effect on score"] = local["contribution_log_odds"].map(readable_effect)
             local["Strength"] = local["contribution_log_odds"].abs()
             most = local.sort_values("Strength", ascending=False).head(5)
@@ -811,26 +822,7 @@ elif page == "Why Customers Are Flagged":
                 key="explanation_to_planner",
                 type="primary",
             )
-            with st.expander("Which signals matter across the sample?"):
-                global_detail = explain(bundle, raw, max_rows=min(200, len(raw)))
-                important = top_global(global_detail).copy()
-                important["Shopping signal"] = important["feature"].map(readable_feature)
-                st.plotly_chart(
-                    px.bar(
-                        important.sort_values("mean_abs_shap_log_odds"),
-                        x="mean_abs_shap_log_odds",
-                        y="Shopping signal", orientation="h", template="plotly_dark",
-                        labels={
-                            "mean_abs_shap_log_odds": "Average influence (model units)"
-                        },
-                        hover_data={"feature": True},
-                    ),
-                    use_container_width=True,
-                )
-                st.caption(
-                    "This chart summarises up to 200 records from the current analysis. "
-                    "It measures influence, not whether a signal increases or decreases risk."
-                )
+            st.button("Compare with the whole sample", on_click=go_to, args=("Global insights",))
             with st.expander("Technical explanation (for researchers)"):
                 st.write("Method: SHAP. The underlying contributions are in model log-odds, not percentage points.")
                 st.dataframe(
@@ -1100,7 +1092,7 @@ elif page == "Settings":
         st.session_state.pop("prediction_source", None)
         st.session_state.pop("applied_threshold", None)
         st.session_state.pop("focused_customer_idx", None)
-        st.success("Customer results cleared from this session.")
+        st.rerun()
     helpful_note(
         "About your privacy:",
         "This research prototype processes files in your running Streamlit session. "

@@ -37,3 +37,15 @@ def test_card_layout_rejects_invalid_columns_and_unsafe_tone():
     html = cards([{"label": "Safe", "tone": 'red" onclick="alert(1)'}])
     assert "onclick" not in html
     assert 'data-tone="purple"' in html
+
+
+def test_score_bins_include_cutoffs_and_maximum():
+    from churniq.ui import distribution
+
+    html = distribution(
+        {"predicted_no_purchase_risk": [0, .4, .7, 1]},
+        {"records": 4, "low": 1, "moderate": 1, "high": 2},
+    )
+    for label in ("0–&lt;5", "40–&lt;45", "70–&lt;75", "95–100"):
+        assert f'{label} · 1 records' in html
+    assert html.count('class="cq-bin"') == 20

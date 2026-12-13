@@ -20,7 +20,7 @@ def test_business_pages_render_without_private_model():
     pages = [
         "Business Home", "Store Orders (Preview)", "Check Customers", "Customer List",
         "Why Customers Are Flagged", "Follow-up Planner",
-        "Research Lab", "Settings",
+        "Global insights", "Research Lab", "Settings",
     ]
     for page in pages:
         app.sidebar.radio[0].set_value(page).run()
