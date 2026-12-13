@@ -48,3 +48,17 @@ The 200-record demonstration is separate from the test metrics. A record is a cu
 The flag uses the threshold applied at scoring. Review priorities use 40 and 70 on the 100-point scale.
 SHAP explains model contributions. The sample chart uses the first 200 available rows at most.
 Order history is a separate descriptive tool. It does not score ordinary transaction exports.
+
+## Language and marketing tools
+
+Language / Bahasa switches the display between English and Bahasa Melayu.
+The model, feature identifiers, customer IDs and raw input remain unchanged.
+The campaign planner is an interactive extension to the original demonstration.
+It selects at most one record per ID before filtering, using the latest REES46
+period or the highest score if there is no period. The simulated cost is the
+shortlisted count multiplied by the entered RM cost per contact. This is a planning
+estimate only. Neither the model threshold nor the predicted scores change.
+
+Follow-ups and saved notes last for the active session and analysis only.
+Export the list before refreshing or replacing the data. No communication is sent.
+No conversion, retention uplift or usability outcome has been measured here.

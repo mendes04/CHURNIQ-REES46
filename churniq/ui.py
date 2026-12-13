@@ -6,6 +6,7 @@ are HTML-escaped, and no metric is fabricated or silently computed here.
 from __future__ import annotations
 
 from html import escape
+from churniq.language import translate as tr
 
 
 CSS = """
@@ -213,7 +214,7 @@ def distribution(result, summary):
     for i, count in enumerate(counts):
         color = COLORS["Low" if i < 8 else "Moderate" if i < 14 else "High"]
         end = "100" if i == 19 else f"&lt;{5*i+5}"
-        label = f"{5*i}–{end} · {count:,} records"
+        label = f"{5*i}–{end} · {count:,} {tr('records')}"
         bars.append(
             f'<div class="cq-bin" tabindex="0" aria-label="{label}">'
             f'<i style="height:{count/max(counts)*100:.4f}%;--bar:{color}"></i>'
@@ -223,20 +224,20 @@ def distribution(result, summary):
     high = summary["high"] / total * 100
     mid = high + summary["moderate"] / total * 100
     key = "".join(
-        f'<div><i style="background:{COLORS[group]}"></i>{label}<b>{summary[group.lower()]:,}</b></div>'
+        f'<div><i style="background:{COLORS[group]}"></i>{tr(label)}<b>{summary[group.lower()]:,}</b></div>'
         for group, label in [("High", "Needs attention"), ("Moderate", "Monitor"), ("Low", "Lower priority")]
     )
     return (
         '<div class="cq-charts"><section class="cq-chart">'
-        '<div class="cq-chart-title">Risk score distribution</div>'
-        f'<small>Records per 5 points · Peak {max(counts):,}</small>'
+        f'<div class="cq-chart-title">{tr("Risk score distribution")}</div>'
+        f'<small>{tr("Records per 5 points · Peak")} {max(counts):,}</small>'
         f'<div class="cq-hist">{"".join(bars)}</div>'
         '<div class="cq-axis"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>'
-        '</section><section class="cq-chart"><div class="cq-chart-title">Review priority</div>'
-        '<small>Monitor from 40 · Needs attention from 70</small><div class="cq-share">'
+        f'</section><section class="cq-chart"><div class="cq-chart-title">{tr("Review priority")}</div>'
+        f'<small>{tr("Monitor from 40 · Needs attention from 70")}</small><div class="cq-share">'
         f'<div class="cq-donut" style="background:conic-gradient({COLORS["High"]} {high}%,'
         f'{COLORS["Moderate"]} {high}% {mid}%,{COLORS["Low"]} {mid}%)">'
-        f'<div>{total:,}<small>records</small></div></div><div class="cq-key">{key}</div></div></section></div>'
+        f'<div>{total:,}<small>{tr("records")}</small></div></div><div class="cq-key">{key}</div></div></section></div>'
     )
 
 
@@ -245,13 +246,13 @@ def review_table(view):
     for customer, priority, score, flag in view.iloc[:5].itertuples(index=False, name=None):
         color = {"Needs attention": COLORS["High"], "Keep an eye on": COLORS["Moderate"]}.get(priority, COLORS["Low"])
         rows.append(
-            f'<tr><td>{_safe(customer)}</td><td style="color:{color}">{_safe(priority)}</td>'
-            f'<td>{_safe(flag)}</td><td><span class="cq-track"><i style="width:{float(score)}%;'
+            f'<tr><td>{_safe(customer)}</td><td style="color:{color}">{_safe(tr(priority))}</td>'
+            f'<td>{_safe(tr(flag))}</td><td><span class="cq-track"><i style="width:{float(score)}%;'
             f'background:{color}"></i></span>{float(score):.1f}</td></tr>'
         )
     return (
-        '<table class="cq-table"><thead><tr><th>Customer ID</th><th>Priority</th>'
-        '<th>Churn flag</th><th>Score / 100</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table>"
+        f'<table class="cq-table"><thead><tr><th>{tr("Customer ID")}</th><th>{tr("Priority")}</th>'
+        f'<th>{tr("Churn flag")}</th><th>{tr("Score / 100")}</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table>"
     )
 
 def signal_bars(frame):
@@ -267,6 +268,6 @@ def signal_bars(frame):
             f'<div class="cq-signal"><span>{_safe(row["Shopping signal"])}</span>'
             f'<div class="cq-impact" title="{value:+.4f} log-odds"><i style="{edge}:50%;'
             f'width:{abs(value)/scale*50:.3f}%;background:{color}"></i></div>'
-            f'<b style="color:{color}">{direction}</b></div>'
+            f'<b style="color:{color}">{tr(direction)}</b></div>'
         )
     return '<div class="cq-signals">' + "".join(rows) + '</div>'
