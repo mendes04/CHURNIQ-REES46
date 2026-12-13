@@ -64,6 +64,15 @@ def test_customer_list_with_predictions_and_drilldown_control():
     app.sidebar.radio[0].set_value("Customer List").run()
     assert len(app.exception) == 0
     assert any(button.label.startswith("Explain churn") for button in app.button)
+    app.toggle[0].set_value(True).run()
+    assert app.dataframe[0].value["Customer ID"].tolist() == ["A", "B"]
+    app.selectbox(key="list_explain_customer").select(1).run()
+    app.button(key="list_explain_button").click().run()
+    assert not app.exception
+    assert app.session_state["focused_customer_idx"] == 1
+    app.sidebar.radio[0].set_value("Follow-up Planner").run()
+    assert not app.exception
+    assert any("Selected record · B" in item.value for item in app.text)
 
 def test_home_displays_predicted_churn_percent_not_observed_rate():
     app = AppTest.from_file(str(APP), default_timeout=45).run()

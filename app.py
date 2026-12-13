@@ -70,19 +70,23 @@ def predictions_or_help():
     if predictions is None:
         st.info(
             "No customers have been analysed in this session. "
-            "Open **Check Customers** in the sidebar, upload a prepared file, and run the prediction."
+            "Start with the historical example or upload a prepared activity file."
         )
+        st.button("Go to Predict →", on_click=go_to, args=("Check Customers",))
     return predictions, customers
 
 
 def risk_note():
-    st.caption(
-        CHURN_PROXY_NOTE
-    )
+    st.caption(CHURN_PROXY_NOTE)
+    with st.expander("How do I read the results?"):
+        cutoff = st.session_state.get("applied_threshold", 0.5)
+        st.write(f"**Flagged** means the score reached {cutoff*100:g} out of 100 in this analysis.")
+        st.write("**Priority** helps you decide where to start. Review scores from 70 first, monitor scores from 40 to below 70, and give lower scores less urgency.")
+        st.write("**Records** are snapshots of customer activity. One person can have several records.")
 
 
 def title_block(eyebrow, title, description):
-    st.markdown(hero(eyebrow, title, description), unsafe_allow_html=True)
+    st.html(hero(eyebrow, title, description))
 
 
 def section_block(title, description=""):
@@ -138,10 +142,20 @@ def run_customer_predictions(data, source_label, identifier=None):
         return False
 
 
+def analyse_example():
+    try:
+        sample = load_csv(SAMPLE_PATH)
+        if run_customer_predictions(sample, "REES46 historical example", "user_id"):
+            go_to("Check Customers")
+            st.session_state.example_ready = True
+    except Exception as error:
+        st.error(f"Could not read the example: {error}")
+
+
 bundle = model_bundle()
 st.sidebar.markdown(
-    '<div class="cq-brand"><div class="cq-brand-title">✧ CHURN<span>IQ</span></div>'
-    '<div class="cq-brand-caption">EXPLAINABLE CUSTOMER CHURN PREDICTION</div></div>',
+    '<div class="cq-brand"><div class="cq-brand-title">CHURN<span>IQ</span></div>'
+    '<div class="cq-brand-caption">CUSTOMER RETENTION</div></div>',
     unsafe_allow_html=True,
 )
 page = st.sidebar.radio(
@@ -157,17 +171,23 @@ page = st.sidebar.radio(
         "Settings",
     ],
     key="navigation_page",
+    label_visibility="collapsed",
     format_func=lambda name: {
         "Business Home": "⌂  Home",
         "Check Customers": "◎  Predict",
         "Customer List": "☷  Customers",
-        "Why Customers Are Flagged": "◇  Explain (SHAP)",
+        "Why Customers Are Flagged": "◇  Explain",
         "Follow-up Planner": "✦  Actions",
-        "Store Orders (Preview)": "▣  Orders",
+        "Store Orders (Preview)": "▣  Order history",
         "Research Lab": "◈  Model Results",
         "Settings": "⚙  Settings",
     }.get(name, name),
 )
+workflow = ["Business Home", "Check Customers", "Customer List",
+            "Why Customers Are Flagged", "Follow-up Planner"]
+if page in workflow:
+    step = workflow.index(page) + 1
+    st.sidebar.progress(step / len(workflow), text=f"Step {step} of 5 · {['Home', 'Predict', 'Customers', 'Explain', 'Actions'][step-1]}")
 if bundle is not None:
     if MODEL_PATH == FULL_MODEL_PATH:
         st.sidebar.success("Full tuned XGBoost model loaded")
@@ -179,49 +199,48 @@ with st.sidebar.expander("Help"):
     st.markdown(
         "**Predict:** upload prepared REES46 customer data.  \n"
         "**Customers:** search churn risk results.  \n"
-        "**Explain:** see SHAP signals.  \n"
+        "**Explain:** see what raised or lowered a score.  \n"
         "**Actions:** plan customer follow-ups.  \n"
-        "**Orders:** view past orders only.  \n"
+        "**Order history:** view past orders only.  \n"
         "**Model Results:** research metrics."
     )
 st.sidebar.caption("Research prototype · No automatic customer messages")
-st.sidebar.caption("Model source: " + MODEL_PATH.name)
+if st.session_state.get("predictions") is not None:
+    st.sidebar.caption(f"{len(st.session_state.predictions):,} records · {st.session_state.get('prediction_source', 'Current analysis')}")
 
 
 if page == "Business Home":
     title_block(
-        "CHURN OVERVIEW",
-        "Spot churn risk. Take action.",
-        "See how many customers may need attention and choose your next step.",
+        "CUSTOMER RETENTION",
+        "Who needs your attention?",
+        "Review churn risk, see what shaped each score and plan a personal follow-up.",
     )
     result, _ = session_predictions()
     if result is None:
-        section_block("Get started", "Choose your data to see churn estimates.")
-        card_grid([
-            {"icon": "📂", "label": "1. Upload data",
-             "description": "Use a prepared REES46 customer activity file.", "tone": "purple"},
-            {"icon": "🎯", "label": "2. Check churn risk",
-             "description": "View model scores and customers to review.", "tone": "amber"},
-            {"icon": "💬", "label": "3. Take action",
-             "description": "Review SHAP clues and plan a suitable follow-up.", "tone": "teal"},
-        ])
-        left, right = st.columns(2, gap="medium")
+        section_block("Start a review", "Try the historical example without uploading anything, or bring a prepared REES46 activity file.")
+        left, right = st.columns(2)
         with left:
-            st.button(
-                "Predict churn →", type="primary",
-                use_container_width=True, on_click=go_to,
-                args=("Check Customers",), key="home_start_predictions",
-            )
+            st.button("Try the example →", type="primary", use_container_width=True,
+                      disabled=bundle is None or not SAMPLE_PATH.exists(),
+                      on_click=analyse_example, key="home_example")
         with right:
-            st.button(
-                "Explore orders →", use_container_width=True,
-                on_click=go_to,
-                args=("Store Orders (Preview)",), key="home_start_orders",
-            )
+            st.button("Upload activity data", use_container_width=True, on_click=go_to,
+                      args=("Check Customers",), key="home_start_predictions")
+        card_grid([
+            {"icon": "01", "label": "Find customers",
+             "description": "See a ranked list. Higher scores mean closer review.", "tone": "purple"},
+            {"icon": "02", "label": "Understand a score",
+             "description": "See how visits and purchases influenced the result.", "tone": "amber"},
+            {"icon": "03", "label": "Plan a follow-up",
+             "description": "Choose a useful next step. You decide who to contact.", "tone": "teal"},
+        ])
+        with st.expander("Only have an order history file?"):
+            st.write("Explore past sales and repeat buyers. This separate tool does not predict churn.")
+            st.button("Explore order history →", on_click=go_to, args=("Store Orders (Preview)",))
         if bundle is None:
             st.warning("Load your saved CHURNIQ model to predict churn.")
-        else:
-            st.caption("Tip: Try the historical REES46 sample on Predict Churn.")
+        elif not SAMPLE_PATH.exists():
+            st.caption("Example unavailable on this device. Use a prepared activity file.")
     else:
         summary = churn_overview(result)
         total = summary["records"]
@@ -290,7 +309,7 @@ if page == "Business Home":
                       args=("Follow-up Planner",), type="primary",
                       use_container_width=True, key="home_plan_button")
         with b:
-            st.button("Explain churn (SHAP) →", on_click=go_to,
+            st.button("Explain churn score →", on_click=go_to,
                       args=("Why Customers Are Flagged",),
                       use_container_width=True, key="home_explain_button")
         with st.expander("What does the churn percentage mean?"):
@@ -310,8 +329,8 @@ if page == "Business Home":
         )
     with st.expander("Other tools and research notes"):
         st.markdown(
-            "**Orders:** review actual past transactions, not AI predictions.  \n"
-            "**Model Evaluation:** show training and SHAP evidence to your supervisor.  \n"
+            "**Order history:** review actual past transactions, not AI predictions.  \n"
+            "**Model Results:** show training and SHAP evidence to your supervisor.  \n"
             "**Settings:** change the yes/no classification threshold for the next analysis."
         )
         st.caption(CHURN_PROXY_NOTE)
@@ -577,54 +596,51 @@ elif page == "Check Customers":
     if bundle is None:
         st.error("The prediction model has not been loaded. Check that artifacts/churniq_rees46.joblib exists.")
     else:
-        upload_tab, sample_tab = st.tabs(["Upload your prepared file", "Try an example"])
-        with upload_tab:
-            uploaded = st.file_uploader("Choose customer-activity CSV", type="csv")
-            if uploaded is not None:
-                try:
-                    data = load_csv(uploaded)
-                    st.write(f"File ready: **{len(data):,} customer records**.")
-                    st.dataframe(data.head(5).iloc[:, :8], hide_index=True, use_container_width=True)
-                    missing = [field for field in bundle["features"] if field not in data.columns]
-                    if missing:
-                        st.warning(f"{len(missing)} required activity fields are missing.")
-                        with st.expander("See the technical fields required"):
-                            st.write(missing)
-                    else:
-                        possible_ids = [col for col in ("user_id", "customer_id", "customerid", "visitorid") if col in data.columns]
-                        id_options = possible_ids + ["Use automatic record numbers"]
-                        chosen = st.selectbox("Which column identifies your customers?", id_options)
-                        if "target_event" in data.columns:
-                            st.warning(
-                                "This file contains historical outcome labels. They are not used by "
-                                "the model, but this is a retrospective check, not a future prediction demonstration."
-                            )
-                        if st.button("Check customer risk", type="primary", key="upload_predict"):
-                            if run_customer_predictions(
-                                data, uploaded.name, None if chosen == id_options[-1] else chosen
-                            ):
-                                st.success("Customer analysis complete. View results below or on Business Home.")
-                except Exception as error:
-                    st.error(f"Could not read the customer file: {error}")
-        with sample_tab:
-            st.write(
-                "Explore CHURNIQ with prepared **historical held-out REES46 records**. "
-                "They represent past records excluded from the original grouped model's training "
-                "and are not live customers."
-            )
-            if SAMPLE_PATH.exists():
-                if st.button("Analyse example customers", key="sample_predict"):
+        if st.session_state.pop("example_ready", False):
+            st.success("Historical example ready. These records were held out of training.")
+        with st.expander("Choose data", expanded=st.session_state.get("predictions") is None):
+            upload_tab, sample_tab = st.tabs(["Upload your prepared file", "Try an example"])
+            with upload_tab:
+                uploaded = st.file_uploader("Choose customer-activity CSV", type="csv")
+                if uploaded is not None:
                     try:
-                        sample = load_csv(SAMPLE_PATH)
-                        if run_customer_predictions(sample, "REES46 historical example", "user_id"):
-                            st.success("Example records analysed. See your results below.")
+                        data = load_csv(uploaded)
+                        st.write(f"File ready: **{len(data):,} customer records**.")
+                        st.dataframe(data.head(5).iloc[:, :8], hide_index=True, use_container_width=True)
+                        missing = [field for field in bundle["features"] if field not in data.columns]
+                        if missing:
+                            st.warning(f"{len(missing)} required activity fields are missing.")
+                            with st.expander("See the technical fields required"):
+                                st.write(missing)
+                        else:
+                            possible_ids = [col for col in ("user_id", "customer_id", "customerid", "visitorid") if col in data.columns]
+                            id_options = possible_ids + ["Use automatic record numbers"]
+                            chosen = st.selectbox("Which column identifies your customers?", id_options)
+                            if "target_event" in data.columns:
+                                st.warning(
+                                    "This file contains historical outcome labels. They are not used by "
+                                    "the model, but this is a retrospective check, not a future prediction demonstration."
+                                )
+                            if st.button("Check customer risk", type="primary", key="upload_predict"):
+                                if run_customer_predictions(
+                                    data, uploaded.name, None if chosen == id_options[-1] else chosen
+                                ):
+                                    st.success("Customer analysis complete. View results below or on Home.")
                     except Exception as error:
-                        st.error(f"Could not read the example: {error}")
-            else:
-                st.caption(
-                    "The local example file is not available. Generate it using "
-                    "python -m scripts.export_holdout_cohort, or upload a prepared file."
+                        st.error(f"Could not read the customer file: {error}")
+            with sample_tab:
+                st.write(
+                    "Explore CHURNIQ with prepared **historical held-out REES46 records**. "
+                    "They represent past records excluded from the original grouped model's training "
+                    "and are not live customers."
                 )
+                if SAMPLE_PATH.exists():
+                    st.button("Analyse example customers", key="sample_predict", on_click=analyse_example)
+                else:
+                    st.caption(
+                        "The local example file is not available. Generate it using "
+                        "python -m scripts.export_holdout_cohort, or upload a prepared file."
+                    )
         result, _ = session_predictions()
         if result is not None:
             st.divider()
@@ -633,7 +649,10 @@ elif page == "Check Customers":
                 "The highest model scores appear first. "
                 "Each row represents one customer period. A customer may appear more than once.",
             )
+            st.caption(f"{st.session_state.get('prediction_source', 'Current analysis')} · Showing the top {min(len(result), 20)} of {len(result):,} records")
             show_customer_table(result, limit=20)
+            st.button("Explain the highest score →", on_click=go_to,
+                      args=("Why Customers Are Flagged", int(result["predicted_no_purchase_risk"].argmax())))
             st.button(
                 "Review the full customer list →",
                 on_click=go_to, args=("Customer List",),
@@ -661,7 +680,11 @@ elif page == "Customer List":
         chosen = display[display["Priority"].isin(chosen_levels)]
         if keyword:
             chosen = chosen[chosen["Customer ID"].str.contains(keyword, case=False, regex=False)]
+        if st.toggle("Only show records flagged by the model"):
+            chosen = chosen[chosen["Churn flag"] == "Flagged"]
         chosen = chosen.sort_values("Risk score", ascending=False)
+        if chosen.empty:
+            st.info("No matches. Clear the search, select more priorities or turn off the flag filter.")
         st.caption(f"{len(chosen):,} matching customer records")
         st.dataframe(chosen, use_container_width=True, hide_index=True)
         with st.expander("Recommended next steps"):
@@ -687,7 +710,7 @@ elif page == "Customer List":
                 key="list_explain_customer",
             )
             st.button(
-                "Explain churn (SHAP) →",
+                "Explain churn score →",
                 on_click=go_to,
                 args=("Why Customers Are Flagged", int(chosen_idx)),
                 type="primary",
@@ -705,7 +728,7 @@ elif page == "Customer List":
 elif page == "Why Customers Are Flagged":
     title_block(
         "UNDERSTAND THE SIGNALS",
-        "Why was this customer flagged?",
+        "What shaped this score?",
         "See the main signals behind the prediction and choose a next step.",
     )
     result, raw = predictions_or_help()
@@ -736,7 +759,7 @@ elif page == "Why Customers Are Flagged":
                 "contribution_log_odds", ascending=False
             )
             important_signals = list(dict.fromkeys(increased["Shopping signal"].tolist()))[:2]
-            section_block("Why this score?")
+            section_block("Why this score?", "SHAP compares this record with the model’s usual prediction. Each signal can push the score up or down.")
             if important_signals:
                 st.write(
                     "Important model signals: "
@@ -832,6 +855,13 @@ elif page == "Follow-up Planner":
     )
     result, _ = predictions_or_help()
     if result is not None:
+        focus = st.session_state.get("focused_customer_idx")
+        if focus is not None and 0 <= focus < len(result):
+            row = result.iloc[focus]
+            with st.container(border=True):
+                st.text(f"Selected record · {row['customer_id']} · {display_priority(row['risk_band'])}")
+                st.write(suggested_review_action(row["risk_band"]))
+                st.button("Review this score", on_click=go_to, args=("Why Customers Are Flagged", int(focus)))
         summary = churn_overview(result)
         section_block(
             "Recommended actions for your customers",

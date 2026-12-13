@@ -112,6 +112,66 @@ div[data-testid="stVerticalBlockBorderWrapper"] > div {
     .cq-hero h1 {font-size:1.8rem}
     .cq-card{padding:17px}
 }
+
+/* Customer workspace */
+[data-testid="stHeader"] {background:transparent}
+.block-container {padding-top:3.9rem;max-width:1340px}
+[data-testid="stSidebar"] [role="radiogroup"] label {
+    width:100%;transition:background .2s ease,box-shadow .2s ease;
+}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {background:#ffffff0a}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
+    background:linear-gradient(100deg,#493a82,#252345);box-shadow:inset 3px 0 #baa5ff
+}
+[data-testid="stSidebar"] [role="radiogroup"] label:focus-within {outline:2px solid #8ceadc}
+[data-testid="stSidebar"] [role="radiogroup"] label p {padding:.36rem .5rem;font-size:.95rem}
+.cq-brand-title {font-size:1.62rem;letter-spacing:-.045em}
+.cq-brand-title:before {content:"";display:inline-block;width:.85em;height:.85em;border:4px solid #92ebd6;border-right-color:#a993ff;border-radius:50%;vertical-align:-.04em;margin-right:.44em}
+.cq-hero {isolation:isolate;position:relative;overflow:hidden;margin:0;padding:clamp(22px,3vw,46px);
+    background:radial-gradient(ellipse at 95% 120%,#105669 0,transparent 49%),linear-gradient(115deg,#221e4a,#222548 66%,#132644);
+    border:1px solid #49476f}
+.cq-hero h1 {padding:0;line-height:1.1;font-weight:760;max-width:74%;text-wrap:balance}
+.cq-hero p {max-width:68%;font-size:1rem}
+.cq-orbit {position:absolute;right:14%;top:50%;width:0;height:0;z-index:-1;pointer-events:none}
+.cq-orbit i {display:block;position:absolute;width:clamp(140px,17vw,265px);aspect-ratio:1.85;
+    border:1.5px solid #b5a2ff9c;border-radius:50%;transform:translate(-50%,-50%) rotate(var(--angle))}
+.cq-orbit i:nth-child(3n){border-color:#71e9d6aa}
+.cq-orbit i:nth-child(4n):after {content:"";position:absolute;left:48%;top:-4px;width:7px;height:7px;
+    background:#cafff7;box-shadow:0 0 15px 3px #6ee6e0;border-radius:50%}
+.cq-section {margin:.6rem 0 .1rem}
+.cq-grid {margin:.4rem 0 .55rem;gap:16px}
+.cq-card {padding:1.35rem;border-radius:16px;transition:transform .22s ease,box-shadow .22s ease}
+.cq-card-icon {display:inline-grid;place-items:center;min-width:36px;height:36px;
+    font-size:.96rem;font-weight:750;border-radius:11px;background:#b28dff18;color:#d9caff}
+.cq-card[data-tone="teal"] .cq-card-icon {background:#4ac7bd18;color:#80ead6}
+.cq-card[data-tone="amber"] .cq-card-icon {background:#efbe7418;color:#ffd493}
+.cq-card-description,.cq-section-description {font-size:.94rem;color:#c1c8df}
+.stButton>button {min-height:3rem;transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+.stButton>button[kind="primary"] {background:linear-gradient(109deg,#6246c4,#7254cf);border-color:#9984e8}
+.stButton>button:focus-visible {outline:3px solid #89f4da;outline-offset:3px}
+@keyframes cq-arrive {from {opacity:0;transform:translateY(9px)} to {opacity:1;transform:none}}
+@keyframes cq-turn {from {transform:rotate(-38deg)} to {transform:rotate(0)}}
+@media (prefers-reduced-motion:no-preference) {
+    .cq-hero,.cq-card {animation:cq-arrive .42s ease-out backwards}
+    .cq-card:nth-child(2) {animation-delay:.07s}
+    .cq-card:nth-child(3) {animation-delay:.14s}
+    .cq-card:nth-child(4) {animation-delay:.21s}
+    .cq-orbit {animation:cq-turn 3.6s cubic-bezier(.16,.7,.23,1) both}
+    .cq-card:hover,.stButton>button:hover:enabled {transform:translateY(-2px);box-shadow:0 9px 26px #05091755}
+}
+@media (prefers-reduced-motion:reduce) {
+    .cq-card,.stButton>button,[data-testid="stSidebar"] label {transition:none!important}
+}
+@media(max-width:1100px) and (min-width:900px) {.cq-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:899px) {
+    .cq-grid-3{grid-template-columns:1fr}
+    .cq-grid-3 .cq-card {padding:14px 18px}
+    .cq-grid-3 .cq-card-icon {float:left;margin:0 16px 5px 0}
+    .cq-grid-3 .cq-card-description {margin-left:52px}
+    .cq-orbit {right:12%;opacity:.6}
+    .cq-hero h1,.cq-hero p{max-width:77%}
+}
+@media(max-width:560px) {.cq-orbit{display:none}.cq-hero h1,.cq-hero p{max-width:100%}}
 </style>
 """
 
@@ -121,8 +181,10 @@ def _safe(value: object) -> str:
 
 
 def hero(eyebrow: str, title: str, description: str) -> str:
+    rings = ''.join(f'<i style="--angle:{angle}deg"></i>' for angle in range(0, 180, 15))
     return (
         '<section class="cq-hero">'
+        f'<div class="cq-orbit" aria-hidden="true">{rings}</div>'
         f'<div class="cq-eyebrow">{_safe(eyebrow)}</div>'
         f'<h1>{_safe(title)}</h1><p>{_safe(description)}</p>'
         '</section>'
