@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from churniq import planner
+from churniq import planner, profile
 from churniq.language import MS, translate as tr, table
 
 from churniq.business import (
@@ -126,8 +126,10 @@ def show_customer_table(result, limit=None):
     return view
 
 
-def go_to(page_name, customer_index=None):
+def go_to(page_name, customer_index=None, profile_view="shap"):
     st.session_state["navigation_page"] = page_name
+    if page_name == "Why Customers Are Flagged":
+        st.session_state["profile_view"] = profile_view
     if customer_index is not None:
         st.session_state["focused_customer_idx"] = int(customer_index)
 
@@ -150,7 +152,7 @@ def run_customer_predictions(data, source_label, identifier=None, historical=Fal
         if historical:
             result["period"] = data["time_step"].to_numpy()
             result["observed_churn"] = data["target_event"].to_numpy()
-        for field in ("followups", "task_customer", "plan_limit", "plan_range", "plan_cost"):
+        for field in ("followups", "task_customer", "plan_limit", "plan_range", "plan_cost", "profile_view", "peer_search"):
             st.session_state.pop(field, None)
         st.session_state.pop("global_shap", None)
         st.session_state.customers = data if isinstance(data.index, pd.RangeIndex) and data.index.start == 0 else data.reset_index(drop=True)
@@ -236,6 +238,8 @@ def option_label(value):
 
 def nav_label(label):
     icon, _, text = label.partition("  ")
+    if text == "Local SHAP":
+        return icon + "  " + b("Profile & SHAP", "Profil dan SHAP")
     return icon + "  " + option_label(text)
 
 
@@ -351,6 +355,16 @@ if page == "Business Home":
         with right:
             st.button(tr("Global SHAP · All records"), key="home_global", use_container_width=True,
                       on_click=go_to, args=("Global insights",))
+        with st.expander(b("Explore a customer · Timeline, comparison and simulation",
+                           "Terokai pelanggan · Garis masa, perbandingan dan simulasi")):
+            focus = st.session_state.get("focused_customer_idx", 0)
+            if not 0 <= focus < len(result):
+                focus = int(result["predicted_no_purchase_risk"].argmax())
+            st.text(record_label(result, focus))
+            for col, key, title in zip(st.columns(3), ["history", "compare", "simulate"],
+                                       [b("Timeline", "Garis masa"), b("Compare", "Bandingkan"), b("What if?", "Simulasi")]):
+                col.button(title, key="overview_" + key, use_container_width=True, on_click=go_to,
+                           args=("Why Customers Are Flagged", focus, key))
         section_block(tr("Marketing priorities"), tr('{0} high-risk records · Check delivery and support issues before offering an incentive.').format(f"{summary['high']:,}"))
         if "observed_churn" in result:
             st.write(tr('**{0} records labelled as churn** in the historical data. Check for later purchases before a win-back campaign.').format(f"{int(result['observed_churn'].eq(1).sum()):,}"))
@@ -824,8 +838,8 @@ elif page == "Global insights":
 elif page == "Why Customers Are Flagged":
     title_block(
         tr("LOCAL SHAP  /  ONE RECORD"),
-        tr("Local SHAP explanation"),
-        tr("See the main signals behind the prediction and choose a next step."),
+        b("Customer profile", "Profil pelanggan"),
+        b("Explore a score, review activity over time or test a scenario.", "Terokai skor, semak aktiviti mengikut tempoh atau uji senario."),
     )
     result, raw = predictions_or_help()
     if bundle is not None and result is not None:
@@ -848,6 +862,24 @@ elif page == "Why Customers Are Flagged":
             help=tr("Search by ID to narrow the first 500 results. Period 0 is the latest."))
         st.session_state["focused_customer_idx"] = int(selected)
         selected_row = result.iloc[selected]
+        sections = {"shap": b("Local SHAP", "SHAP individu"),
+                    "history": b("Timeline", "Garis masa"),
+                    "compare": b("Compare", "Bandingkan"),
+                    "simulate": b("What if?", "Simulasi")}
+        mode = st.radio(b("Explore customer", "Terokai pelanggan"), list(sections),
+                        format_func=sections.get, horizontal=True, key="profile_view",
+                        label_visibility="collapsed")
+        if mode != "shap":
+            try:
+                if mode == "history":
+                    profile.history(bundle, raw, result, selected, HISTORY, b, signal_labels)
+                elif mode == "compare":
+                    profile.compare(bundle, raw, result, selected, b, signal_labels, record_label)
+                else:
+                    profile.simulate(bundle, raw, result, selected, b, signal_labels)
+            except (ValueError, KeyError, OSError, TypeError) as error:
+                st.error(b("Unable to analyse this record", "Gagal menganalisis rekod ini") + f" · {error}")
+            st.stop()
         if st.button(b("Save to follow-ups", "Simpan untuk susulan"), key="save_individual"):
             saved = st.session_state.setdefault("followups", {})
             task = saved.setdefault(str(selected_row["customer_id"]), {"status": "Pending", "note": ""})
@@ -856,10 +888,15 @@ elif page == "Why Customers Are Flagged":
         col1, col2 = st.columns(2)
         col1.metric(tr("Churn risk score"), f"{selected_row['predicted_no_purchase_risk_pct']:.1f} / 100")
         col2.metric(tr("Review priority"), tr(display_priority(selected_row["risk_band"])))
+        if raw is not None and {profile.VISITS, profile.PURCHASES}.issubset(raw.columns):
+            visits = raw.iloc[selected][profile.VISITS]
+            purchases = raw.iloc[selected][profile.PURCHASES]
+            st.caption(b("Latest month in this record", "Bulan terakhir rekod ini") +
+                       f" · {visits} " + b("visits", "lawatan") + f" · {purchases} " + b("purchases", "pembelian"))
         risk_note()
         try:
             detail = explain(bundle, raw.iloc[[selected]], max_rows=1)
-            local = top_local(detail, 0).copy()
+            local = top_local(detail, 0, limit=len(detail["feature_names"])).copy()
             local["Shopping signal"] = signal_labels(local["feature"])
             local["Effect on score"] = local["contribution_log_odds"].map(readable_effect)
             local["Strength"] = local["contribution_log_odds"].abs()
@@ -880,6 +917,12 @@ elif page == "Why Customers Are Flagged":
             st.html(signal_bars(most))
             st.caption(tr("Longer bars have more influence. Left lowers the score. Right raises it. These are model signals, not proven causes."))
             section_block(tr("Recommended action"))
+            suggestion = profile.guidance(local, selected_row["risk_band"], b)
+            if suggestion:
+                signal, action = suggestion
+                st.write("**" + signal + "** · " + action)
+                st.caption(b("Review this positive SHAP signal first. Check later purchases and consent before contacting anyone. Measure repeat purchases and opt-outs.",
+                             "Semak faktor SHAP positif ini dahulu. Sahkan pembelian susulan dan izin sebelum menghubungi pelanggan. Pantau pembelian berulang dan permintaan berhenti langganan."))
             if selected_row.get("observed_churn") == 1:
                 st.info(b("Historical churn label · ", "Label kehilangan pelanggan · ") + tr(WIN_BACK))
             else:
@@ -895,7 +938,7 @@ elif page == "Why Customers Are Flagged":
                 "Review real orders and customer needs before taking action.")
             )
             with st.expander(tr("Explore the detailed influence chart (advanced)")):
-                diagram = local.sort_values("contribution_log_odds").copy()
+                diagram = local.nlargest(12, "Strength").sort_values("contribution_log_odds").copy()
 
                 diagram["Impact"] = diagram["contribution_log_odds"].map(
                     lambda value: tr("Raised estimated risk") if value > 0 else tr("Lowered estimated risk")
@@ -1199,7 +1242,7 @@ elif page == "Settings":
             st.write(tr('Prepared activity features required: {0}').format(f"{len(bundle['features'])}"))
             st.dataframe(pd.DataFrame({"Feature name": bundle["features"]}), hide_index=True)
     if st.button(tr("Clear analysed customers")):
-        for field in ("followups", "task_customer", "plan_limit", "plan_range", "plan_cost"):
+        for field in ("followups", "task_customer", "plan_limit", "plan_range", "plan_cost", "profile_view", "peer_search"):
             st.session_state.pop(field, None)
         st.session_state.pop("global_shap", None)
         st.session_state.pop("predictions", None)

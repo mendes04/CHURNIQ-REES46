@@ -62,3 +62,31 @@ estimate only. Neither the model threshold nor the predicted scores change.
 Follow-ups and saved notes last for the active session and analysis only.
 Export the list before refreshing or replacing the data. No communication is sent.
 No conversion, retention uplift or usability outcome has been measured here.
+
+## Profile and SHAP extension
+
+Use Profile & SHAP or the Overview shortcuts. Search by ID and choose the period.
+The original individual explanation remains under Local SHAP. The new views extend
+the demonstration in Section 4.9. They do not change the training or evaluation workflow.
+
+- Timeline replays available historical periods for one REES46 ID, oldest first.
+  P0 is newest. No trend is inferred from a single row. The timeline uses the local
+  archive only when the active data came from that archive. The demonstration and
+  arbitrary uploads cannot establish the same verified time order.
+- Compare aligns both records by selected model feature and, where known, period.
+  The chart shows the six largest absolute differences between signed SHAP values.
+  The table contains all contributions in log-odds.
+- Recommendations use the strongest supported positive SHAP signal for a review
+  prompt, excluding latent factors. Lower-priority customers retain monitoring advice.
+  The suggested action requires verification of real behaviour and permission.
+- What if uses pairs of recent monthly visit and purchase counts observed in the
+  active selection and the same period where known. The first matching row supplies
+  the related session, purchase, value, transaction, basket, view and click fields.
+  Calendar and other inputs stay fixed. Choosing the original pair restores the
+  original record. The model scores a copy using its existing fitted preprocessing.
+  A hybrid record may be unrealistic. Differences describe sensitivity to a group
+  of inputs, not the isolated effect of the two counts or an intervention.
+
+Separate this extension from the original 200-row demonstration in reporting.
+Record fresh functional checks before adding figures. No retraining or new
+model performance, causal, campaign-effectiveness or usability claims follow.

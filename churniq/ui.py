@@ -139,6 +139,13 @@ CSS = """
  [data-testid=stSidebar] [role=radiogroup] label:hover{transform:translateX(2px)}
  [data-testid=stSidebar] [role=radiogroup] label{transition:transform .18s ease,background .2s ease}
  .cq-signals{animation:appear .3s ease-out}}
+.st-key-profile_view [role=radiogroup]{display:flex;gap:5px;padding:5px;background:#0915249c;
+ border-radius:14px;border:1px solid #c7e9ff26;flex-wrap:wrap}
+.st-key-profile_view label{flex:1;justify-content:center;margin:0;padding:9px 7px;border-radius:10px;white-space:nowrap}
+.st-key-profile_view label>span+div>div:first-child{display:none}
+.st-key-profile_view label:has(input:checked){background:#61dfca27;box-shadow:inset 0 0 0 1px #6beadc69;color:#96f5df}
+.st-key-profile_view label:hover{background:#b4d7ff18}
+.st-key-profile_view label:focus-within{outline:2px solid var(--mint)}
 </style>
 
 """
