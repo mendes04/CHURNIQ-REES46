@@ -51,6 +51,27 @@ TEMPORAL_PATH = ROOT / "data" / "reports" / "rees46_temporal_full.json"
 
 st.set_page_config(page_title="CHURNIQ | Explainable Customer Churn Prediction", page_icon="🛍️", layout="wide")
 st.markdown(CSS, unsafe_allow_html=True)
+st.markdown("""
+<style>
+[data-testid=stSidebar] [data-testid=stSidebarUserContent]{padding:0 .15rem 1rem!important}
+[data-testid=stSidebar] [role=radiogroup]{padding:0;background:transparent;border:none;gap:2px;box-shadow:none}
+[data-testid=stSidebar] [role=radiogroup] label{padding:5px 9px;border-radius:10px}
+[data-testid=stSidebar] .cq-brand-caption{margin:2px 0 8px}
+@media(max-width:1110px) and (min-width:768px){
+ [data-testid=stSidebar]:not([aria-expanded=false]){max-width:264px!important;min-width:264px!important}
+}
+[data-testid=stSidebar] [data-testid=stVerticalBlock]{gap:.55rem}
+[data-testid=stSidebar] .cq-brand{padding:0 10px 10px}
+[data-testid=stSidebar] .st-key-language{border-top:1px solid #bad9ff24;padding-top:.75rem}
+[data-testid=stSidebar] .st-key-language [data-baseweb=select]>div,
+[data-testid=stSidebar] details{background:#11213299;border:1px solid #bad9ff24;border-radius:10px}
+[data-testid=stSidebar] .st-key-language [data-baseweb=select]>div:focus-within{border-color:var(--mint)}
+@media(max-height:760px){
+ [data-testid=stSidebar] [role=radiogroup] label{padding-block:4px}
+ [data-testid=stSidebar] [data-testid=stSidebarHeader]{height:2.5rem;padding-block:0}
+}
+</style>
+""", unsafe_allow_html=True)
 
 
 def model_bundle():
@@ -209,8 +230,7 @@ def record_label(result, idx):
     return f"{row['customer_id']}{period} · {row['predicted_no_purchase_risk_pct']:.1f}/100"
 
 
-st.sidebar.selectbox("Language / Bahasa", ["English", "Bahasa Melayu"], key="language")
-ms = st.session_state.language == "Bahasa Melayu"
+ms = st.session_state.get("language") == "Bahasa Melayu"
 
 
 def b(en, malay):
@@ -258,6 +278,7 @@ page = st.sidebar.radio(
         "Settings",
     ],
     key="navigation_page",
+    width="stretch",
     label_visibility="collapsed",
     format_func=lambda name: nav_label({
         "Business Home": ":material/dashboard:  Overview",
@@ -272,24 +293,31 @@ page = st.sidebar.radio(
         "Settings": ":material/settings:  Settings",
     }.get(name, name)),
 )
+st.sidebar.selectbox(
+    "Language / Bahasa", ["English", "Bahasa Melayu"], key="language",
+    label_visibility="collapsed",
+)
 if st.session_state.get("predictions") is not None:
-    st.sidebar.caption(tr('{0} records · {1}').format(f'{len(st.session_state.predictions):,}', tr(st.session_state.get("prediction_source", "Current analysis"))))
-    if st.session_state.get("followups"):
-        st.sidebar.caption(b("Export follow-ups before changing data.", "Eksport susulan sebelum menukar data."))
+    source = tr(st.session_state.get("prediction_source", "Current analysis"))
+    summary = tr('{0} records · {1}').format(f"{len(st.session_state.predictions):,}", source)
     if history_available:
-        with st.sidebar.expander(tr("Switch dataset")):
+        with st.sidebar.expander(tr("Switch dataset"), icon=":material/database:"):
+            st.caption(summary)
+            if st.session_state.get("followups"):
+                st.caption(b("Export follow-ups before changing data.", "Eksport susulan sebelum menukar data."))
             st.button(tr("All customers · latest"), on_click=load_history, args=(True,), use_container_width=True)
             st.button(tr("All historical records"), on_click=load_history, args=(False,), use_container_width=True)
             if SAMPLE_PATH.exists():
                 st.button(tr("Chapter 4 demo · 200"), on_click=analyse_example, args=(False,), use_container_width=True)
-if bundle is not None:
-    if MODEL_PATH == FULL_MODEL_PATH:
-        st.sidebar.caption(tr("●  Full tuned XGBoost model loaded"))
     else:
-        st.sidebar.warning(tr("Earlier demo model loaded; full candidate not found"))
-else:
+        st.sidebar.caption(summary)
+if bundle is None:
     st.sidebar.warning(tr("REES46 prediction model not loaded"))
-with st.sidebar.expander(tr("Help")):
+elif MODEL_PATH != FULL_MODEL_PATH:
+    st.sidebar.warning(tr("Earlier demo model loaded; full candidate not found"))
+with st.sidebar.expander(tr("Help"), icon=":material/help_outline:"):
+    if bundle is not None and MODEL_PATH == FULL_MODEL_PATH:
+        st.caption(tr("●  Full tuned XGBoost model loaded"))
     st.markdown(
         tr("**Predict:** upload prepared REES46 customer data.  \n"
         "**Customers:** search churn risk results.  \n"
@@ -298,7 +326,8 @@ with st.sidebar.expander(tr("Help")):
         "**Order history:** view past orders only.  \n"
         "**Model Results:** research metrics.")
     )
-st.sidebar.caption(tr("Research prototype · No automatic customer messages"))
+    st.caption(tr("Research prototype · No automatic customer messages"))
+
 if page == "Business Home":
     result, _ = session_predictions()
     source = st.session_state.get("prediction_source", "Current analysis")
